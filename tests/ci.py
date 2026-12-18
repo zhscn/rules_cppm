@@ -1,0 +1,56 @@
+"""Run the local integration matrix with explicit coverage of the starter."""
+
+import unittest
+
+from integration import Project
+
+# These tests need a RocksDB checkout or GCC 16.
+names = {
+    name
+    for name in unittest.defaultTestLoader.getTestCaseNames(Project)
+    if name != "test_rocksdb" and not name.startswith("test_gcc")
+}
+required = {
+    "test_starter",
+    "test_starter_check_policy",
+    "test_prelude_compdb",
+    "test_native_runtime",
+    "test_inline_test_labels",
+    "test_report_inputs",
+    "test_ide_root_cell",
+    "test_standard_module_visibility",
+    "test_example",
+    "test_module_cache_upload",
+    "test_module_link_modes",
+    "test_reexported_module_link",
+    "test_public_requirements",
+    "test_prelude_header_diamond",
+    "test_shared_inline_link",
+    "test_pic_unrelated_shared_dep",
+    "test_source_cell_diamond",
+    "test_rust_ffi",
+    "test_link_only_module",
+    "test_clang_import_diagnostic",
+    "test_inline_test_modifiers",
+    "test_optional_public_header",
+    "test_toolchain_prefix",
+    "test_toolchain_distribution",
+    "test_prelude_toolchain",
+    "test_independent_toolchain",
+    "test_coherent_variants",
+    "test_header_flags_stay_local",
+    "test_select",
+    "test_incremental_matrix",
+    "test_deep_invalidation",
+    "test_cmake_package",
+    "test_cpp_recipe",
+    "test_vendor_sources",
+    "test_check_bxl",
+    "test_fix_git_cell",
+}
+if required - names:
+    raise SystemExit(f"Missing integration cases {sorted(required - names)}")
+suite = unittest.TestSuite(Project(name) for name in sorted(names))
+result = unittest.TextTestRunner(verbosity=2).run(suite)
+if not result.wasSuccessful() or result.skipped or result.testsRun != len(names):
+    raise SystemExit(1)

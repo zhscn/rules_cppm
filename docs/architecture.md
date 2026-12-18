@@ -1,0 +1,162 @@
+# Architecture and design principles
+
+`rules_cpp` adds C++ named modules to Buck2's bundled Prelude. The project
+chooses how to build each target. Dependencies describe what the target
+uses. The compiler decides whether it can load an imported binary module
+interface (BMI).
+
+**Adding an unrelated dependency must preserve the compilation semantics
+of existing targets.** This is the most useful test of a proposed change.
+A build can succeed even when the compiler saw one version of an interface
+and the linker selected an implementation built with different macros.
+
+## Where a change belongs
+
+| Decision | Owner |
+| --- | --- |
+| Which library version to use, which dependencies to expose, which features to enable | The consuming project's cells, BUCK files and [configuration](configuration.md) |
+| How constraints select flags, runtimes, inline tests and deployment defaults | The project's [toolchain registration](../buck/toolchains/defs.bzl) and [configuration files](../buck/config/) |
+| How to build ordinary C and C++, propagate header requirements, select archives and shared libraries, and link executables | Prelude, including its C++ providers and constructors |
+| Which units provide modules, which imports are allowed and which BMIs each compiler action needs | [Module rules](../buck/rules_cpp/) using compiler scans and declared dependencies |
+| Whether a particular BMI is readable, and which declarations an import makes visible | The C++ compiler |
+| How to invoke an upstream build and expose its installed files | A project-owned adaptation, optionally using [recipes](recipes.md) |
+
+The starter is one implementation of project policy. A workspace with its
+own platforms can [register module tools](workspace.md#use-an-existing-clang-toolchain)
+alongside its existing Clang toolchain. It should be able to update the rule
+cell while keeping its own configuration. A preset name, a preferred
+sanitizer or a formatting policy therefore belongs in the project.
+
+## Configure a producer independently of its consumers
+
+Consider two executables that share a module.
+
+```text
+app     ──► math
+sibling ──► math
+        └─► logging (shared, exports -DLOGGING)
+```
+
+Adding `logging` can change how `sibling` compiles and which libraries it
+loads. At the same configuration it must leave `math` and `app` alone.
+Collecting flags across the final executable's entire dependency graph
+would let `LOGGING` change a conditional import inside `math`. Even an
+empty dependency could change the result if its presence influenced
+which PIC variant the build selected.
+
+Buck2 configures dependencies from the requested root. A library built
+directly can receive different modifiers from the same library reached
+through an application. To change the language standard, runtime or ABI
+for a build, select the appropriate [configured variant](configuration.md#selecting-complete-module-variants).
+An importer cannot renegotiate the flags of an already configured producer.
+
+For Clang, each configured module library compiles its units with `-fPIC`
+once. Static and shared links reuse the objects and BMIs. This trades the
+option of a separate non-PIC module build for a single preprocessing
+environment. PIC can change predefined macros and therefore the import
+graph. Prelude still chooses the appropriate object variants for ordinary
+libraries.
+
+## Follow each dependency to its consumer
+
+Suppose `app` imports `net` and `net` imports `types`. Several different
+questions arise along the same path.
+
+| Question | What determines the answer |
+| --- | --- |
+| May a BUCK file name `types`? | Buck2 target visibility. |
+| May `app` write `import types;`? | A direct dependency or a chain that forwards `types` through `exported_deps`. |
+| Can `app` use names from `types` after only `import net;`? | The C++ declarations re-exported by `net`. |
+| Does Clang need `types.pcm` to read `net.pcm`? | The serialized interface dependencies, which can include private partitions. |
+| Can `main.o` call a function defined in `types`? | The symbol definitions available to the final link. |
+| Can the loader find the selected shared objects? | The deployed files and each object's runtime search paths. |
+
+A BMI can be a required compiler input even when its module is hidden
+from source imports. Exposing every reachable BMI as an importable name
+would let applications accidentally depend on private implementation
+details. The [planner](../buck/rules_cpp/modules.bzl) publishes names
+separately from the [files needed to load them](../buck/rules_cpp/artifacts.bzl).
+
+A static link can mask a missing public link dependency. If `net`
+re-exports `types` and the application calls a function defined there,
+`main.o` may reference `types` directly. Pair `export import types;` with
+`exported_deps` on `net`. A [shared link with an out-of-line call](linking.md#linking-re-exported-modules)
+exercises this requirement. P1689 reports the import edge but cannot
+distinguish a re-export. The project declares the public dependency.
+
+The same distinction applies to headers. A public header can require an
+include directory or a macro in every translation unit that reads it.
+Publish those requirements on its Prelude header target. Translating
+every CMake `PUBLIC` compile option into a transitive module setting
+would also propagate choices such as warning policy to unrelated source
+files. Keep local flags local and put shared ABI choices in the toolchain.
+
+## Discover imports after declaring native outputs
+
+Prelude needs object identities during analysis so that it can plan
+archives and links. The imports of a generated source, or a source with
+conditional imports, may only be known after running the scanner.
+
+1. The [native adapter](../buck/rules_cpp/native.bzl) gives Prelude the
+   declared object artifacts. The selected toolchain and header providers
+   supply the command used for both scanning and compilation.
+2. The [dynamic action](../buck/rules_cpp/modules.bzl) reads P1689 scans
+   and dependency indices. It resolves names, diagnoses conflicts and
+   schedules units in import order. An unimported implementation partition
+   needs only an object, even when its file ends in `.cppm`.
+3. Prelude uses the resulting objects for native links. Inline tests reuse
+   the test-enabled module's objects. Editor commands carry their generated
+   sources and imported BMIs so a cold index can work before the final link.
+
+This division lets the module planner concentrate on information that
+arrives after analysis. Reconstructing a parallel link graph would give
+native and module consumers two ways to select an implementation. Repeatedly
+flattening inherited flags at each intermediate target can also multiply
+one header requirement across a diamond. Reuse Prelude providers and
+Buck2 transitive sets, preserving intentional flag order and repetition.
+
+## Keep external builds at an explicit boundary
+
+The consuming workspace pins one provider for each imported module name.
+Two aliases for the same cell can share a target. Two independent cells
+at the same Git revision still produce distinct targets. Resolve version
+conflicts at the [workspace boundary](dependencies.md#share-a-transitive-dependency).
+
+For a dependency with a manageable source list, use Prelude to fetch,
+patch and build it. When an upstream CMake or Bash build is needed,
+pass the selected toolchain settings to it and declare the installed
+headers and libraries that Buck2 consumes. Upstream projects can override
+flags. The [optional audit](recipes.md#audit-compiler-and-linker-options)
+can catch many such changes. A successful BMI load alone cannot establish
+that a separately built archive uses the same layout or ABI.
+
+Prefer [module interface sources](dependencies.md#external-module-sources)
+for cross-project consumption. Compile them under the consuming
+configuration and give each object a single owner.
+
+The project chooses a [local LLVM installation or a directory
+artifact](workspace.md#let-buck2-supply-llvm). Prelude supplies the C++
+compiler and linker. Module actions consume the scanner, formatter and
+linter as `RunInfo` values, preserving their inputs when Buck2 supplies
+the tools. Host headers and runtimes still affect compatibility.
+
+## How to evaluate a change
+
+Start with a small graph that would give the wrong result if the proposed
+boundary were wrong. Run it with the [integration environment](development.md#run-the-test-suite)
+and check both program behavior and the actions Buck2 executed.
+
+| Change | Evidence to collect | Regression example |
+| --- | --- | --- |
+| Flags or PIC selection | Add a shared sibling, compare the original compile command and check which units rebuilt. | `Project.test_pic_unrelated_shared_dep` |
+| Header propagation | Send one requirement through a diamond and count its occurrences at the consumer. | `Project.test_prelude_header_diamond` |
+| Module forwarding | Call an out-of-line function through a re-export with static and shared links. | `Project.test_reexported_module_link` |
+| Incremental compilation | Compare clean and incremental behavior after changing an indirect interface. | `Project.test_deep_invalidation` |
+| Editor support | Replay compiler commands on a cold mixed graph before linking. | `Project.test_prelude_compdb` |
+
+Fewer actions are useful only when the resulting program remains correct.
+Keep [non-cascading invalidation](modules.md#experimental-non-cascading-builds)
+opt-in while its correctness depends on compiler-specific signatures.
+For an input that a depfile cannot observe, such as a previously absent
+[optional header](modules.md#optional-public-headers), give Buck2 an
+explicit input that changes when the feature becomes available.

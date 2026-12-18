@@ -1,0 +1,4 @@
+load("@root//buck/recipes:toolchain.bzl", "recipe_toolchain")
+load(":defs.bzl", "default_toolchains")
+
+default_toolchains(recipe_toolchain = recipe_toolchain)

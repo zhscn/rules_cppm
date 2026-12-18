@@ -1,0 +1,70 @@
+name: Module compatibility
+on:
+  push:
+    branches: [main]
+  pull_request:
+permissions:
+  contents: read
+jobs:
+  smoke:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+      - run: python3 tests/compat/probe.py --clang /usr/bin/clang++-18
+      - run: python3 -m unittest discover -s tests
+  integration:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+      - uses: actions/setup-go@924ae3a1cded613372ab5595356fb5720e22ba16 # v6
+        with:
+          go-version-file: go.mod
+      - name: Install verified Linux build tools
+        run: |
+          tools="$RUNNER_TEMP/tools"
+          mkdir -p "$tools/bin" "$tools/llvm"
+          unpack() {
+            curl --fail --location --retry 3 --silent --show-error "$1" -o "$RUNNER_TEMP/archive"
+            echo "$2  $RUNNER_TEMP/archive" | sha256sum -c -
+            tar xf "$RUNNER_TEMP/archive" -C "$3" --strip-components="$4"
+          }
+          unpack https://github.com/facebook/dotslash/releases/download/v0.5.9/dotslash-linux-musl.x86_64.tar.gz 5cefa0f258e0a58ae53c7a9a5be3890574ddd33d57c66bc9c143cb411012d72a "$tools/bin" 0
+          unpack https://dl.clangup.dev/releases/default/23.1.8-2/targets/x86_64-unknown-linux-gnu/toolchain.tar.zst 37615282f35e67c6d9c40d1162468702b21f7dbb21529aa78d327f186b811275 "$tools/llvm" 0
+          unpack https://dl.clangup.dev/tools/ninja/1.13.2/targets/x86_64-unknown-linux-gnu/ninja.tar.zst cb52ec4ed28826b87a6bc782eb8683cf204e9c9606d21935bf8b5878f0b17a0c "$tools" 0
+          unpack https://github.com/Kitware/CMake/releases/download/v4.5.1/cmake-4.5.1-linux-x86_64.tar.gz 83b71181fb62b4fe8f26067a9321448572e7a43bd04ff6c7f54a24c33698f16d "$tools" 1
+          echo "$tools/bin" >> "$GITHUB_PATH"
+          echo "LLVM_PREFIX=$tools/llvm" >> "$GITHUB_ENV"
+          echo "BUCK2=$PWD/buck2" >> "$GITHUB_ENV"
+      - name: Check tools and run unit tests
+        run: |
+          ./buck2 --version
+          "$LLVM_PREFIX/bin/clang++" --version
+          "$LLVM_PREFIX/bin/clang-scan-deps" --version
+          cmake --version
+          ninja --version
+          go test ./...
+          python3 -m unittest discover -s tests
+      - name: Build and test standalone consumers
+        run: python3 tests/ci.py
+  gcc:
+    runs-on: ubuntu-24.04
+    container: fedora:45
+    timeout-minutes: 15
+    steps:
+      - name: Install GCC and libstdc++ module sources
+        run: dnf install -y gcc-c++ libstdc++-devel libasan python3 git tar gzip
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+      - name: Install DotSlash
+        run: |
+          curl --fail --location --retry 3 --silent --show-error https://github.com/facebook/dotslash/releases/download/v0.5.9/dotslash-linux-musl.x86_64.tar.gz -o /tmp/dotslash.tar.gz
+          echo "5cefa0f258e0a58ae53c7a9a5be3890574ddd33d57c66bc9c143cb411012d72a  /tmp/dotslash.tar.gz" | sha256sum -c -
+          tar xf /tmp/dotslash.tar.gz -C /usr/local/bin
+      - name: Check GCC modules, shared links and scan isolation
+        run: |
+          g++ --version
+          ./buck2 --version
+          RULES_CPP_GCC=1 BUCK2="$PWD/buck2" python3 tests/integration.py -k test_gcc

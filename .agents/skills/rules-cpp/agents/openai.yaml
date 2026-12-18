@@ -1,0 +1,4 @@
+interface:
+  display_name: "rules_cpp 与 Buck2"
+  short_description: "用 Buck2 和 rules_cpp 配置、构建、测试与诊断 C++ 项目"
+  default_prompt: "用 $rules-cpp 检查当前工程的 Buck2 配置，构建受影响的 C++ 目标并运行相关测试。"

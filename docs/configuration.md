@@ -1,0 +1,218 @@
+# Build configurations
+
+The [starter](../README.md#start-a-project) defines its build policy in
+[buck/config/](../buck/config/) and [buck/toolchains/](../buck/toolchains/).
+Buck2 selects the project constraints for each requested target. The
+toolchain translates those choices into compiler and linker arguments.
+Projects with [their own Clang toolchain](workspace.md#use-an-existing-clang-toolchain)
+can choose their own constraints and presets.
+
+For example, `./buck2 test //math:math -m debug -m asan` enables
+AddressSanitizer. `./buck2 build //app:app -m release` selects the release
+settings for the application and all its ordinary dependencies. Use the
+same modifiers for [editor commands and diagnostics](tools.md).
+
+## Compilation modes and presets
+
+Use `-m dbg`, `-m opt` or `-m fastbuild` to select a compilation mode.
+The mode controls optimization, debug information and `NDEBUG`. The
+[optional CMake recipe](recipes.md) also uses it to select a build type.
+The `debug` and `release` presets also set hardening, LTO and
+inline tests. For example, `-m opt` alone keeps the default inline tests.
+
+| Mode | C and C++ flags | CMake build type |
+| --- | --- | --- |
+| `dbg` (default) | `-g` | Debug |
+| `opt` | `-g0 -O2 -DNDEBUG` | Release |
+| `fastbuild` | Compiler defaults | Debug |
+
+Named module libraries use PIC in every mode. Prelude selects the
+object variants for ordinary libraries. For explicit PIE on a
+`cpp_module_binary`, use `compiler_flags = ["-fPIE"]` and
+`linker_flags = ["-pie"]`. See [link strategies](linking.md#link-strategies-and-modules).
+
+### Combine presets and modifiers
+
+| Preset | Mode | libc++ checks | LTO | Inline tests |
+| --- | --- | --- | --- | --- |
+| `debug` (default) | `dbg` | Debug | Off | Enabled |
+| `release` | `opt` | Fast | Thin | Disabled |
+
+```sh
+./buck2 run //app:app -m release -m asan
+./buck2 test //math:math -m release -m tests
+./buck2 run //app:app -m no_exceptions -m no_rtti -m hardening_fast
+./buck2 build '//app:app?debug' '//app:app?release+asan'
+```
+
+The last command requests two configurations of one target in the same build.
+Each gets its own dependency graph, including the standard library modules.
+
+| Setting | Modifiers |
+| --- | --- |
+| Sanitizer | `asan`, `tsan`, `ubsan`, `lsan`, `no_sanitize` (default) |
+| libc++ checks | `hardening_none`, `hardening_fast`, `hardening_extensive`, `hardening_debug` |
+| Exceptions | `exceptions` (default), `no_exceptions` |
+| RTTI | `rtti` (default), `no_rtti` |
+| Link-time optimization | `no_lto`, `thin_lto` (also `thinlto`), `full_lto` |
+| Inline tests | `tests`, `no_tests` |
+
+## Project defaults and aliases
+
+The root [PACKAGE](../PACKAGE) calls `cpp_config()` to register the
+[project aliases](../buck/config/defs.bzl) with Buck2. Each constraint
+has a [default value](../buck/config/BUCK). To override these defaults
+for the workspace, set `defaults` to an ordered list of presets, project
+aliases or fully qualified constraint values.
+
+```python
+load("//buck/config:defs.bzl", "cpp_config")
+
+cpp_config(
+    defaults = ["debug", "llvm_runtime"],
+    aliases = {
+        "production": ["release", "no_rtti"],
+        "ci": ["debug", "asan"],
+    },
+)
+```
+
+For example, `./buck2 build //app:app -m production` selects the release
+settings and disables RTTI. Each modifier replaces only the constraints
+it sets. Buck2 applies root and child `PACKAGE` defaults in
+order, then target modifiers and finally CLI modifiers for each directly
+requested target. Its ordinary dependencies inherit that configuration.
+For example, with the following `math/PACKAGE` and a Debug root, building
+`//math:math` selects Release. Building `//app:app` compiles `//math:math`
+in Debug. Requesting both together produces separate objects and BMIs.
+Use a configuration transition when an edge requires a fixed configuration.
+
+```python
+load("@prelude//cfg/modifier:set_cfg_modifiers.bzl", "set_cfg_modifiers")
+load("//buck/config:defs.bzl", "cpp_aliases")
+
+set_cfg_modifiers(cpp_aliases().release)
+```
+
+The toolchain defaults to C++23. For C++26, add `standard = "26"` to
+the existing `default_toolchains` call in `buck/toolchains/BUCK`. Keep
+any [recipe registration](recipes.md#enable-recipes) in that call.
+Set machine paths such as `llvm_prefix` in `.buckconfig.local`.
+
+## Selecting complete module variants
+
+Use Buck2 target modifiers to select configurations before dependency
+analysis. For example, the following build requests two variants of one
+application and lets another application share its RTTI-disabled dependencies.
+Here `server` and `worker` are binaries in an `app/` package.
+
+```sh
+./buck2 build //app:server '//app:server?no_rtti' '//app:worker?no_rtti'
+```
+
+The selected constraints apply to private imports, standard modules,
+objects and archives. A recipe can override its build policy with
+[`build_modifiers`](recipes.md#choose-a-package-configuration). Matching configured
+dependencies share actions across consumers.
+
+Buck2 selects each target's configuration before Clang scans imports.
+Keep settings that affect the binary interface in the project toolchain.
+A new dependency can supply headers and macros to its consumers, but
+it cannot reconfigure a sibling library. Use `exported_deps` to opt into
+[forwarding header requirements](modules.md#header-dependencies).
+
+## Runtime selection
+
+The [starter toolchain](../buck/toolchains/defs.bzl)
+selects the C++ runtime for the scanner, standard library modules,
+application and tests. Use the same selection for external dependencies. You can build
+against either standard library with the same compiler installation.
+
+The [project aliases](../buck/config/defs.bzl) set several
+[constraints](../buck/config/BUCK) together. Repeat `-m` to override individual choices. The last value for each
+constraint wins.
+
+| Setting | `llvm_runtime` (default) | `system_runtime` | Individual modifiers |
+| --- | --- | --- | --- |
+| C++ standard library | libc++ | System libstdc++ | `libcxx`, `libstdcxx`, `stdlib_driver` |
+| Linker | LLD | System ld | `lld`, `system_ld` |
+| Compiler runtime | compiler-rt | libgcc | `compiler_rt`, `rt_libgcc` |
+| Exception unwinder | libgcc_s | libgcc_s | `unwind_libgcc`, `libunwind` |
+
+```sh
+./buck2 run //app:app -m system_runtime
+./buck2 run //app:app -m libstdcxx
+./buck2 run //app:app -m release -m system_runtime -m lld
+```
+
+The second command changes only the standard library. The third keeps LLD
+for ThinLTO on hosts where the system linker lacks an LLVM plugin. Use
+`-m no_lto` to keep the system linker on those hosts.
+
+`stdlib_driver` leaves the standard library to Clang. Only an explicit
+libc++ selection enables the project's libc++ hardening flags.
+`libunwind` requires `compiler_rt` and a separate installation of LLVM
+libunwind. Some system libraries named `libunwind.so` lack the C++ exception
+unwinding symbols. If necessary, add the library directory with
+`-m libunwind -c rules_cpp.libunwind_dir=/path/to/llvm/lib`.
+
+For `import std` and `import std.compat`, the [standard library action](../buck/rules_cpp/stdlib.py)
+queries Clang with `-print-library-module-manifest-path` and the selected
+module flags. Declare `rules_cpp//:std` or `rules_cpp//:std.compat` as a
+dependency of the importer. Each configured library produces one BMI and
+one PIC object. Choose an installation with a working manifest and module
+sources for the selected standard library.
+
+## Toolchain arguments and features
+
+The starter registers Prelude's `system_cxx_toolchain` and a matching
+`module_toolchain` in [one place](../buck/toolchains/defs.bzl).
+Prelude's `CxxToolchainInfo` supplies the compilers, archiver and
+ordered arguments. The module scanner and compiler also receive the
+target's local flags and inherited preprocessor requirements. Standard
+library modules, `toolchains//:doctor` and recipes read the toolchain directly,
+so adding a header dependency to one target leaves `std` unchanged.
+For example, to set project-wide warnings, add these arguments to the
+starter's `default_toolchains` call in `buck/toolchains/BUCK`.
+
+```python
+default_toolchains(
+    compile_flags = ["-Wall"],
+    cxx_flags = ["-Wextra"],
+    link_flags = ["-Wl,--as-needed"],
+)
+```
+
+`compile_flags` applies to C and C++. Use `c_flags` or `cxx_flags` for
+one language. Use `link_flags` for driver arguments needed only at link
+time. Flag lists accept Buck2 `select()`. The default toolchain passes
+`-pthread` to compilation and linking. Set `link_style` for the project's
+default link strategy. Select [shared library deployment](linking.md#linux-shared-libraries)
+with `runtime_dependency_handling`.
+
+## Inspecting compiler arguments
+
+Run these commands with the modifiers of the failing build.
+
+```sh
+./buck2 run toolchains//:doctor -m release
+./buck2 build '//app:app[plan]' -m release --show-output
+./buck2 build '//app:app[compilation-database]' -m release --show-output
+```
+
+Use `toolchains//:doctor` to inspect the project toolchain with the same
+modifiers. In `[plan]`, `providers` identifies the producer of each
+direct import, and `inputs` includes indirect BMIs. Buck2 rejects conflicting files for one module name.
+Clang checks whether it can load each BMI during compilation. A successful
+plan only establishes the dependency graph.
+
+For a Clang configuration mismatch, compare the ordered `arguments` of
+the producer and importer. Build each target's database separately or
+[index the application](tools.md#index-a-configured-project) to inspect
+the variants selected by one root. Expand `@file` arguments relative to
+the recorded directory, including nested response files. Check the language
+standard, runtime, RTTI and exception settings. Inspect inherited flags
+from native dependencies and use `./buck2 log what-ran` for standard
+library commands. Apply shared settings at the toolchain so they also
+reach `std`. Review [binary compatibility](linking.md#binary-compatibility)
+separately when mixing libraries.

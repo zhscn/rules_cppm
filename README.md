@@ -1,0 +1,163 @@
+# C++ modules with Buck2
+
+Use `cpp_module` for a named C++ module and `cpp_module_binary` for
+an executable that imports modules. These rules extend the bundled
+Buck2 Prelude on x86-64 Linux. The compiler discovers imports, and Buck2
+schedules compilation of binary module interfaces (BMIs) and objects.
+Prelude handles ordinary C and C++ sources, header propagation, archives,
+shared libraries and executable links.
+
+Clang is the default. The [GCC 16 starter](docs/extensions.md#gcc-backend) uses the same target declarations.
+
+For an existing project, see [workspace setup](docs/workspace.md#add-the-rules-to-an-existing-workspace).
+For individual tasks, jump to the [guides](#guides).
+
+## Start a project
+
+Install Python 3.11+ and run the starter from a checkout of this
+repository. Choose a new or empty directory outside existing Buck2
+workspaces. The example creates a sibling directory.
+
+```sh
+python3 new.py ../demo
+cd ../demo
+```
+
+If you have a version of cmk with `new --buck2`, you can also run
+`cmk new demo --buck2` and `cd demo` from outside a checkout. cmk
+downloads a pinned starter. Use `new.py` to select the revision in
+your checkout or include optional packages.
+
+Build actions use `/usr/bin/python3`. You also need the system C library
+development files, [DotSlash](https://dotslash-cli.com/) on `PATH` and a
+matching LLVM installation. Use a local installation or
+[let Buck2 supply LLVM](docs/workspace.md#let-buck2-supply-llvm) from a
+pinned archive. The [launcher](buck2) downloads Buck2 and its
+bundled Prelude on first use. The [Linux workflow](.github/workflows/compat.yml)
+pins a complete toolchain with Clang, clang-scan-deps, LLVM archive tools,
+LLD, compiler-rt and libc++ with its standard module sources.
+
+If your local LLVM is outside `/usr`, create `.buckconfig.local` in `demo/` with its
+installation prefix. Replace `/opt/llvm` with the directory containing `bin/`.
+
+```ini
+[rules_cpp]
+llvm_prefix = /opt/llvm
+```
+
+For a versioned LLVM installation on Linux, see [using clangup](docs/workspace.md#using-clangup-on-linux).
+
+Run the following commands in `demo/`.
+
+```sh
+./buck2 --version
+./buck2 run toolchains//:doctor
+./buck2 test //math:math
+./buck2 run //app:app -m release
+```
+
+The test checks `square(-3)`. The program imports `math`, checks that
+`square(4)` returns `16` and exits silently on success. If the toolchain
+check fails, see [workspace setup](docs/workspace.md#check-a-configured-toolchain).
+
+## How the targets fit together
+
+The starter creates two packages. In `math/BUCK`, `cpp_module` discovers
+`math.cppm` and uses the target name as the expected module name.
+
+```python
+load("@rules_cpp//:defs.bzl", "cpp_module")
+
+cpp_module(
+    name = "math",
+    inline_tests = True,
+    visibility = ["PUBLIC"],
+)
+```
+
+In `app/BUCK` the dependency lets `main.cc` write `import math;` and
+brings the compiled implementation into the link.
+
+```python
+load("@rules_cpp//:defs.bzl", "cpp_module_binary")
+
+cpp_module_binary(name = "app", deps = ["//math:math"])
+```
+
+For `import std;` add `"rules_cpp//:std"` to the importing target's
+`deps`. For `import std.compat;` use `"rules_cpp//:std.compat"`.
+Keep ordinary libraries in `cxx_library` and binaries that use only
+headers in `cxx_binary`. They share the project's C++ toolchain.
+
+When a module re-exports a module from another target, pair its C++
+`export import` with [`exported_deps`](docs/linking.md#linking-re-exported-modules).
+This lets consumers link calls to library functions through shared as
+well as static libraries. Partitions stay within their owning target.
+
+Choose [ABI and runtime settings](docs/configuration.md) once for the
+project. Publish macros that clients need on the native header target
+with `exported_preprocessor_flags`. For [optional headers](docs/modules.md#optional-public-headers),
+make availability an explicit build input so adding a header updates
+both the import scan and the compiled code.
+
+Add files under either package to extend its target. A nested `BUCK`
+starts a new package. The starter keeps presets and constraints in
+[buck/config/](buck/config/) and maps them to flags in
+[buck/toolchains/](buck/toolchains/). Updating the [rule cell](docs/workspace.md#update-the-local-rule-cell)
+leaves those project choices intact. The starter enables inline tests in
+Debug and disables them in Release, which enables ThinLTO.
+
+```sh
+./buck2 test //math:math -m debug -m asan
+./buck2 test //math:math -m release -m tests
+./buck2 build '//math:math[plan]' --show-output
+./buck2 bxl prelude//cxx/tools/compilation_database.bxl:generate -m release -- --targets root//app:app --recursive true
+```
+
+## Use a library across projects
+
+Commit the module sources and their BUCK files together. Another project
+can [load the repository as a Git cell](docs/dependencies.md#import-a-library)
+named `calc` and depend on `calc//math:math`. Its C++ code still imports
+`math`. The consuming project selects the compiler and pins each
+[shared dependency](docs/dependencies.md#share-a-transitive-dependency) once.
+
+## Build third-party sources
+
+For libraries that need a local build definition, keep a BUCK file and any
+patches in `vendor/<library>/`. Use Prelude's [`http_archive`](docs/dependencies.md#build-fmt-from-source)
+or [`git_fetch`](docs/dependencies.md#adapt-a-library-in-a-local-cell) to
+pin the source and [`genrule`](docs/dependencies.md#apply-a-patch) to apply
+patches. Feed the selected files to Prelude’s `cxx_library` for ordinary sources or `cpp_module` for a named module.
+
+## Try the repository example
+
+Return to the `rules_cpp` checkout for the CRC-32 example. It uses
+`import std;` and the system zlib development headers and library. Set
+`llvm_prefix` in the checkout's own `.buckconfig.local` if needed.
+
+```sh
+./buck2 test //example/net:net
+./buck2 run //example/app:app -m release
+```
+
+The [application](example/app/main.cc) prints `cbf43926` for `123456789`.
+The [primary interface](example/net/net.cppm) re-exports an
+[interface partition](example/net/checksum.cppm). The
+[implementation partition](example/net/checksum.cc) tests its private
+update function and uses [zlib](example/vendor/BUCK) through a Buck2 label.
+
+## Guides
+
+| Task | Guide |
+| --- | --- |
+| Add the rules to an existing project, select LLVM or update the local cell | [Workspace setup](docs/workspace.md) |
+| Choose a rule, control imports, track headers or write inline tests | [Modules and targets](docs/modules.md) |
+| Select a preset, sanitizer, standard library or custom toolchain | [Build configurations](docs/configuration.md) |
+| Build third-party sources, use a system library or link an SDK | [External dependencies](docs/dependencies.md) |
+| Run an upstream build with CMake or Bash | [Optional recipes](docs/recipes.md) (`new.py --with-recipes`) |
+| Choose a link style or deploy shared libraries | [Linking and deployment](docs/linking.md) |
+| Build a single file, set up an editor, run checks or investigate a rebuild | [Developer tools](docs/tools.md) |
+| Integrate Prelude, Rust or custom Starlark rules, or try GCC | [Interoperability and extensions](docs/extensions.md) (`new.py --with-gcc` for GCC) |
+| Decide what belongs in the project, Prelude or the module rules | [Architecture and design principles](docs/architecture.md) |
+| Run the test suite, verify a compiler or measure planning costs | [Developing rules_cpp](docs/development.md) |

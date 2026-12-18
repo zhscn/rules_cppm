@@ -1,0 +1,8 @@
+load("@rules_cpp//:defs.bzl", "cpp_module")
+
+cpp_module(
+    name = "net",
+    deps = ["rules_cpp//:std", "//example/vendor:zlib"],
+    inline_tests = True,
+    visibility = ["PUBLIC"],
+)

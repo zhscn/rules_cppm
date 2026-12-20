@@ -53,4 +53,4 @@ if __name__ == "__main__":
     except subprocess.CalledProcessError as error:
         sys.exit(error.returncode)
     except (OSError, KeyError, TypeError, ValueError) as error:
-        sys.exit(f"rules_cpp standard library: {error}")
+        sys.exit(f"rules_cppm standard library: {error}")

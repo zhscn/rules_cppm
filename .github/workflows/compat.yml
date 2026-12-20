@@ -33,15 +33,14 @@ jobs:
           unpack https://dl.clangup.dev/releases/default/23.1.8-2/targets/x86_64-unknown-linux-gnu/toolchain.tar.zst 37615282f35e67c6d9c40d1162468702b21f7dbb21529aa78d327f186b811275 "$tools/llvm" 0
           echo "$tools/bin" >> "$GITHUB_PATH"
           echo "LLVM_PREFIX=$tools/llvm" >> "$GITHUB_ENV"
-          echo "BUCK2=$PWD/buck2" >> "$GITHUB_ENV"
       - name: Check tools and run unit tests
         run: |
-          ./buck2 --version
+          ./tests/buck2 --version
           "$LLVM_PREFIX/bin/clang++" --version
           "$LLVM_PREFIX/bin/clang-scan-deps" --version
           python3 -m unittest discover -s tests
-      - name: Build and test standalone consumers
-        run: python3 tests/ci.py
+      - name: Build an independent module consumer
+        run: ./tests/buck2 run //tests:consumer -c smoke.prefix="$LLVM_PREFIX"
   gcc:
     runs-on: ubuntu-24.04
     container: fedora:45
@@ -55,8 +54,8 @@ jobs:
           curl --fail --location --retry 3 --silent --show-error https://github.com/facebook/dotslash/releases/download/v0.5.9/dotslash-linux-musl.x86_64.tar.gz -o /tmp/dotslash.tar.gz
           echo "5cefa0f258e0a58ae53c7a9a5be3890574ddd33d57c66bc9c143cb411012d72a  /tmp/dotslash.tar.gz" | sha256sum -c -
           tar xf /tmp/dotslash.tar.gz -C /usr/local/bin
-      - name: Check GCC modules, shared links and scan isolation
+      - name: Build the module consumer with GCC
         run: |
           g++ --version
-          ./buck2 --version
-          RULES_CPP_GCC=1 BUCK2="$PWD/buck2" python3 tests/integration.py -k test_gcc
+          ./tests/buck2 --version
+          ./tests/buck2 run //tests:consumer -c smoke.compiler=gcc

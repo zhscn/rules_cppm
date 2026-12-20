@@ -1,0 +1,25 @@
+load("@prelude//toolchains:cxx.bzl", "system_cxx_toolchain")
+load("@prelude//toolchains:python.bzl", "system_python_bootstrap_toolchain")
+load("@rules_cppm//:toolchain.bzl", "module_toolchain")
+
+gcc = read_root_config("smoke", "compiler", "clang") == "gcc"
+prefix = read_root_config("smoke", "prefix", "/usr")
+tools = prefix + "/bin/"
+driver = tools + ("g++" if gcc else "clang++")
+runtime = [] if gcc else ["-stdlib=libc++"]
+
+system_python_bootstrap_toolchain(name = "python_bootstrap", visibility = ["PUBLIC"])
+system_cxx_toolchain(
+    name = "cxx",
+    link_style = "static",
+    link_ordering = "topological" if gcc else None,
+    compiler_type = "gcc" if gcc else "clang",
+    compiler = tools + ("gcc" if gcc else "clang"),
+    cxx_compiler = driver,
+    linker = driver,
+    archiver = tools + ("gcc-ar" if gcc else "llvm-ar"),
+    cxx_flags = ["-std=c++23"] + runtime,
+    link_flags = ["-fuse-ld=bfd"] if gcc else runtime,
+    visibility = ["PUBLIC"],
+)
+module_toolchain(name = "modules", prefix = prefix, visibility = ["PUBLIC"])

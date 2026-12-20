@@ -1,6 +1,6 @@
 # Architecture and design principles
 
-`rules_cpp` adds C++ named modules to Buck2's bundled Prelude. The project
+`rules_cppm` adds C++ named modules to Buck2's bundled Prelude. The project
 chooses how to build each target. Dependencies describe what the target
 uses. The compiler decides whether it can load an imported binary module
 interface (BMI).
@@ -15,17 +15,17 @@ and the linker selected an implementation built with different macros.
 | Decision | Owner |
 | --- | --- |
 | Which files belong to a target | Project BUCK files supply `srcs` and private `headers` as lists, globs or generated targets |
-| Which library version to use, which dependencies to expose, which features to enable | The consuming project's cells, BUCK files and [configuration](configuration.md) |
-| How constraints select flags, runtimes and deployment defaults | The project's [toolchain registration](../buck/toolchains/defs.bzl) and [configuration files](../buck/config/) |
-| Which modules enable inline tests and how to register cases | [Project testing macro](../buck/testing/defs.bzl) and Prelude `cxx_test` |
+| Which library version to use, which dependencies to expose, which features to enable | The consuming project's cells, BUCK files and configuration |
+| How constraints select flags, runtimes and deployment defaults | The project's toolchain registration and configuration files |
+| Which modules enable inline tests and how to register cases | Project testing macro and Prelude `cxx_test` |
 | How to build ordinary C and C++, propagate header requirements, select archives and shared libraries, and link executables | Prelude, including its C++ providers and constructors |
 | Which units provide modules, which imports are allowed and which BMIs each compiler action needs | [Module rules](../rules/) using compiler scans and declared dependencies |
 | Whether a particular BMI is readable, and which declarations an import makes visible | The C++ compiler |
-| How to check coding style, run lint or explain rebuilds | [External cmk tools](tools.md#optional-developer-tools) that query the configured targets and their plans |
-| How to expose externally built headers and libraries | Project-owned [Prelude targets](dependencies.md#prebuilt-sdks) |
+| How to check coding style, run lint or explain rebuilds | External cmk tools that query the configured targets and their plans |
+| How to expose externally built headers and libraries | Project-owned Prelude targets |
 
-The starter is one implementation of project policy. A workspace with its
-own platforms can [register module tools](workspace.md#use-an-existing-clang-toolchain)
+The cmk starter is one implementation of project policy. A workspace with its
+own platforms can register module tools
 alongside its existing Clang toolchain. It should be able to update the rule
 cell while keeping its own configuration. A preset name, a preferred
 sanitizer or a formatting policy therefore belongs in the project.
@@ -50,7 +50,7 @@ which PIC variant the build selected.
 Buck2 configures dependencies from the requested root. A library built
 directly can receive different modifiers from the same library reached
 through an application. To change the language standard, runtime or ABI
-for a build, select the appropriate [configured variant](configuration.md#selecting-complete-module-variants).
+for a build, select the appropriate configured variant.
 An importer cannot renegotiate the flags of an already configured producer.
 
 For Clang, each configured module library compiles its units with `-fPIC`
@@ -83,7 +83,7 @@ separately from the [files needed to load them](../rules/artifacts.bzl).
 A static link can mask a missing public link dependency. If `net`
 re-exports `types` and the application calls a function defined there,
 `main.o` may reference `types` directly. Pair `export import types;` with
-`exported_deps` on `net`. A [shared link with an out-of-line call](linking.md#linking-re-exported-modules)
+`exported_deps` on `net`. A shared link with an out-of-line call
 exercises this requirement. P1689 reports the import edge but cannot
 distinguish a re-export. The project declares the public dependency.
 
@@ -107,7 +107,7 @@ conditional imports, may only be known after running the scanner.
    and dependency indices. It resolves names, diagnoses conflicts and
    schedules units in import order. An unimported implementation partition
    needs only an object, even when its file ends in `.cppm`.
-3. Prelude uses the resulting objects for native links. The [testing template](modules.md#inline-tests)
+3. Prelude uses the resulting objects for native links. The testing template
    links the module's PIC archive into a separate test executable. Editor commands carry their generated
    sources and imported BMIs so a cold index can work before the final link.
 
@@ -129,8 +129,8 @@ affects that subtarget.
 
 The adapter also supplies single-DWARF objects through Prelude's external
 debug inputs and joins module coverage notes with `GcnoFilesInfo`. The
-project chooses compiler flags and tools. See [debug information and
-coverage](instrumentation.md) for the toolchain contract.
+project chooses compiler flags and tools. See debug information and
+coverage for the toolchain contract.
 
 When extending this boundary, preserve one producer for each derived
 artifact across link styles. For example, stripping the same PIC object
@@ -144,7 +144,7 @@ only to native objects or the final linked image.
 The consuming workspace pins one provider for each imported module name.
 Two aliases for the same cell can share a target. Two independent cells
 at the same Git revision still produce distinct targets. Resolve version
-conflicts at the [workspace boundary](dependencies.md#share-a-transitive-dependency).
+conflicts at the workspace boundary.
 
 For a dependency with a manageable source list, use Prelude to fetch,
 patch and build it. If a project builds a dependency separately, publish
@@ -153,12 +153,12 @@ can select among SDK variants, but the project must verify their compiler
 settings. A successful BMI load alone cannot establish that a separately
 built archive uses the same layout or ABI.
 
-Prefer [module interface sources](dependencies.md#external-module-sources)
+Prefer module interface sources
 for cross-project consumption. Compile them under the consuming
 configuration and give each object a single owner.
 
-The project chooses a [local LLVM installation or a directory
-artifact](workspace.md#let-buck2-supply-llvm). Prelude supplies the C++
+The project chooses a local LLVM installation or a directory
+artifact. Prelude supplies the C++
 compiler and linker. Module scans use the scanner from `ModuleTools`. The optional
 cmk CLI locates clang-format and clang-tidy under the same installation
 root. When Buck2 supplies LLVM, the directory artifact is an input to each
@@ -167,7 +167,7 @@ action that uses it. Host headers and runtimes still affect compatibility.
 ## How to evaluate a change
 
 Start with a small graph that would give the wrong result if the proposed
-boundary were wrong. Run it with the [integration environment](development.md#run-the-test-suite)
+boundary were wrong. Run it with the cmk template integration suite
 and check both program behavior and the actions Buck2 executed.
 
 | Change | Evidence to collect | Regression example |
@@ -179,8 +179,8 @@ and check both program behavior and the actions Buck2 executed.
 | Editor support | Replay compiler commands on a cold mixed graph before linking. | `Project.test_prelude_compdb` |
 
 Fewer actions are useful only when the resulting program remains correct.
-Keep [non-cascading invalidation](modules.md#experimental-non-cascading-builds)
+Keep non-cascading invalidation
 opt-in while its correctness depends on compiler-specific signatures.
 For an input that a depfile cannot observe, such as a previously absent
-[optional header](modules.md#optional-public-headers), give Buck2 an
+optional header, give Buck2 an
 explicit input that changes when the feature becomes available.

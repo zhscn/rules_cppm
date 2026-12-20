@@ -31,7 +31,7 @@ def _compile(actions, gcc, name, command, deps, obj, bmi, gcno, allow_cache_uplo
         allow_cache_upload = allow_cache_upload,
         category = "cpp_std", identifier = name,
     )
-    owner = "rules_cpp//:" + name
+    owner = "rules_cppm//:" + name
     published[name] = CppModule(owner = owner, bmi = bmi.as_input(), inputs = inputs)
     owners[name] = owner
     return [ModuleIndex(primaries = published, owners = owners)]
@@ -71,5 +71,5 @@ standard_module = make_rule(library_spec, impl_override = _impl, extra_attrs = {
     "_python": attrs.toolchain_dep(
         default = "toolchains//:python_bootstrap", providers = [PythonBootstrapToolchainInfo], exec_group = DefaultExecGroup,
     ),
-    "_stdlib": attrs.source(default = "rules_cpp//:stdlib.py"),
+    "_stdlib": attrs.source(default = "rules_cppm//:stdlib.py"),
 })

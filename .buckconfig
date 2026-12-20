@@ -1,8 +1,8 @@
 [cells]
 root = .
-rules_cpp = rules
+rules_cppm = rules
 prelude = prelude
-toolchains = buck/toolchains
+toolchains = tests/toolchains
 none = none
 
 [cell_aliases]
@@ -21,5 +21,5 @@ execution_platforms = prelude//platforms:default
 [parser]
 target_platform_detector_spec = target:root//...->prelude//platforms:default \
   target:prelude//...->prelude//platforms:default \
-  target:rules_cpp//...->prelude//platforms:default \
+  target:rules_cppm//...->prelude//platforms:default \
   target:toolchains//...->prelude//platforms:default

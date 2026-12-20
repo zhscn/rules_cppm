@@ -60,7 +60,7 @@ module_toolchain = rule(
         "experimental_non_cascading": attrs.bool(default = False),
         "_tools": attrs.dep(default = "prelude//cxx/tools:source_listing"),
         "_python": toolchains_common.python_bootstrap(),
-        "_depfile": attrs.source(default = "rules_cpp//:depfile.py"),
+        "_depfile": attrs.source(default = "rules_cppm//:depfile.py"),
     },
     is_toolchain_rule = True,
 )

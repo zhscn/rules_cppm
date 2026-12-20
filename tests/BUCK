@@ -1,0 +1,11 @@
+load("@rules_cppm//:defs.bzl", "cpp_module", "cpp_module_binary")
+
+cxx_library(name = "native", srcs = ["native.cc"], exported_headers = ["native.h"])
+
+cpp_module(
+    name = "math",
+    srcs = ["math.cppm", "api.cppm", "square.cc"],
+    deps = [":native", "rules_cppm//:std"],
+)
+
+cpp_module_binary(name = "consumer", srcs = ["main.cc"], deps = [":math"])

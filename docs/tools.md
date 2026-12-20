@@ -36,7 +36,7 @@ and path, or `--show-full-simple-output` to get the absolute path alone.
 | Inspect imports and BMI decisions for one target | `./buck2 build '//math:math[plan]' --show-output` |
 | Compile an object and its prerequisites | `./buck2 build '//app:app[object][main.cc]' --show-output` |
 | Build a binary module interface | `./buck2 build '//math:math[bmi][math.cppm]' --show-output` |
-| Materialize editor inputs for one file | `./buck2 build '//app:app[prepare][main.cc]' --show-output` |
+| Materialize editor inputs for one file | `cmk prepare //app:app main.cc` |
 | List compile commands for one target | `./buck2 build '//app:app[compilation-database]' -m release --show-output` |
 
 Use the package-relative source path from the plan, including any subdirectories
@@ -50,10 +50,10 @@ The BMI selector reports an error for an object-only source. Prelude's
 
 ## Prepare one file for an editor
 
-Set `LLVM_PREFIX` to the installation selected by `toolchains//:doctor`.
+Install [cmk](#optional-developer-tools) and set `LLVM_PREFIX` to the installation selected by `toolchains//:doctor`.
 
 ```sh
-db=$(./buck2 build '//app:app[prepare][main.cc]' --show-full-simple-output)
+db=$(cmk prepare //app:app main.cc)
 "$LLVM_PREFIX/bin/clang-tidy" -p "$(dirname "$db")" app/main.cc
 ```
 
@@ -61,8 +61,7 @@ The selected target and modifiers determine the command even for shared or
 generated sources. Buck2 materializes the inputs to that command, including
 imported BMIs. To run just a syntax check, execute its `arguments` in the
 recorded directory with `-c` replaced by `-fsyntax-only`. Use the [recursive
-database](#index-a-configured-project) for project indexing and `[module-sources]` for
-cross-target source checks.
+database](#index-a-configured-project) for project indexing.
 
 ## Index a configured project
 
@@ -117,8 +116,8 @@ with `BasedOnStyle: InheritParentConfig` for formatting and
 `InheritParentConfig: true` for linting. cmk tracks configuration changes
 even in directories without a BUCK file.
 
-The [single-unit outputs](#build-a-single-translation-unit),
-compilation database and module manifest are directly accessible through
+The [single-unit outputs](#build-a-single-translation-unit)
+and compilation database are directly accessible through
 Buck2.
 
 ## Module validation
@@ -130,7 +129,7 @@ cmk modules check //app:app -m release --strict-names
 cmk modules check //app:app //math:math -m debug -m asan --advisory --json
 ```
 
-cmk builds `[module-sources]` and runs the
+cmk queries the configured source graph through BXL and runs the
 [cxxmodules checker](https://github.com/zhscn/cxxmodules/tree/main/buck).
 Run `cmk modules check` in a Buck2 workspace to
 discover module libraries and binaries under `//...`. In workspaces
@@ -138,12 +137,10 @@ that also have `cmk.yaml`, supply a label to select Buck2. A directory
 argument selects CMake layout checks. Use explicit targets to limit
 which packages and source generators Buck2 evaluates.
 
-To inspect the manifest directly, run
-`./buck2 build '//math:math[module-sources]' --show-full-simple-output`.
-This resolves selected sources and generated files without compiling the module.
-
-The manifest records selected sources, module dependencies and forwarding
-edges. The checker recognizes the standard modules and diagnoses duplicate,
+Buck2 materializes the selected source files, including generated units.
+The checker can run before scanning or compiling the modules. It uses
+direct and forwarded dependency edges to resolve imports.
+The checker recognizes the standard modules and diagnoses duplicate,
 missing and hidden providers in project sources. Clang scanning also
 checks the presence of explicit standard library targets. Add `--advisory`
 for findings about unused edges, forwarded dependencies and public modules
@@ -155,7 +152,7 @@ without directly importing its module.
 The checker follows `export import` through interface partitions and
 flags interfaces that import implementation partitions. It skips
 preprocessor directives, so use the actual build to resolve conditional
-imports. Regenerate the manifest after changing sources or configuration.
+imports. Rerun the check after changing sources or configuration.
 
 ## Explain a rebuild
 

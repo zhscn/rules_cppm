@@ -14,9 +14,6 @@ projects, keep the build definition and patches in a package such as
 | Existing SDK | Use the directory directly | [`prebuilt_cxx_library`](#prebuilt-sdks) |
 | Module interface sources | [`cpp_module`](#external-module-sources) | Depend on the module target |
 
-Projects that require an upstream build step can opt into
-[Bash and CMake recipes](recipes.md).
-
 ## Use a rules_cpp library from another repository
 
 Publish the sources and their BUCK files together. Give the library a
@@ -57,11 +54,14 @@ consumer's `app/BUCK`, change the dependency to `calc//math:math`.
 ```python
 load("@rules_cpp//:defs.bzl", "cpp_module_binary")
 
-cpp_module_binary(name = "app", deps = ["calc//math:math"])
+cpp_module_binary(name = "app", srcs = ["main.cc"], deps = ["calc//math:math"])
 ```
 
 Keep `import math;` in `main.cc`. Run the program and the library's own
-inline tests from the consuming project.
+inline tests from the consuming project. This example uses the starter
+in both cells. Its testing macro reads the root project's test constraint
+and runner files in `buck/testing/`. For a reusable library with no shared
+testing convention, expose a plain `cpp_module` and register tests separately.
 
 ```sh
 ./buck2 run //app:app -m release
@@ -82,7 +82,7 @@ Each library lists the same target in its own BUCK file.
 # In repository a, lib/BUCK
 load("@rules_cpp//:defs.bzl", "cpp_module")
 
-cpp_module(name = "a", deps = ["fmt//:fmt"], visibility = ["PUBLIC"])
+cpp_module(name = "a", srcs = ["a.cppm"], deps = ["fmt//:fmt"], visibility = ["PUBLIC"])
 ```
 
 In repository b, use the same dependency for `cpp_module(name = "b", ...)`.
@@ -303,15 +303,18 @@ prebuilt_cxx_library(
 ```
 
 Select inputs with `select()` when the vendor supplies different builds.
-For a generated install tree, use [recipe subtargets](recipes.md#configure-fmt)
-for the archive and headers. Check [binary compatibility](linking.md#binary-compatibility)
+If a dependency requires its own build system, prepare the SDK in the
+project and expose its files through the same Prelude target. For a
+project-owned `genrule`, group the library and include directory with
+`outs` and pass those subtargets to `static_lib` and `header_dirs`.
+Check [binary compatibility](linking.md#binary-compatibility)
 before adding a prebuilt dependency.
 
 ## External module sources
 
 Compile interface sources with `cpp_module` under the consumer's
-configuration. List them in `sub_targets` on an archive or
-[install recipe](recipes.md#install-module-sources). Provide their
+configuration. Select interface files from an archive with `sub_targets`
+or list them directly from a local source tree. Provide their
 generated headers as a native header dependency. A prebuilt library
 can supply the implementation if the archive and local build agree
 on ABI and each object has exactly one owner. Check for duplicate

@@ -14,13 +14,15 @@ and the linker selected an implementation built with different macros.
 
 | Decision | Owner |
 | --- | --- |
+| Which files belong to a target | Project BUCK files supply `srcs` and private `headers` as lists, globs or generated targets |
 | Which library version to use, which dependencies to expose, which features to enable | The consuming project's cells, BUCK files and [configuration](configuration.md) |
-| How constraints select flags, runtimes, inline tests and deployment defaults | The project's [toolchain registration](../buck/toolchains/defs.bzl) and [configuration files](../buck/config/) |
+| How constraints select flags, runtimes and deployment defaults | The project's [toolchain registration](../buck/toolchains/defs.bzl) and [configuration files](../buck/config/) |
+| Which modules enable inline tests and how to register cases | [Project testing macro](../buck/testing/defs.bzl) and Prelude `cxx_test` |
 | How to build ordinary C and C++, propagate header requirements, select archives and shared libraries, and link executables | Prelude, including its C++ providers and constructors |
-| Which units provide modules, which imports are allowed and which BMIs each compiler action needs | [Module rules](../buck/rules_cpp/) using compiler scans and declared dependencies |
+| Which units provide modules, which imports are allowed and which BMIs each compiler action needs | [Module rules](../rules/) using compiler scans and declared dependencies |
 | Whether a particular BMI is readable, and which declarations an import makes visible | The C++ compiler |
 | How to check coding style, run lint or explain rebuilds | [External cmk tools](tools.md#optional-developer-tools) that query the configured targets and their plans |
-| How to invoke an upstream build and expose its installed files | A project-owned adaptation, optionally using [recipes](recipes.md) |
+| How to expose externally built headers and libraries | Project-owned [Prelude targets](dependencies.md#prebuilt-sdks) |
 
 The starter is one implementation of project policy. A workspace with its
 own platforms can [register module tools](workspace.md#use-an-existing-clang-toolchain)
@@ -75,8 +77,8 @@ questions arise along the same path.
 A BMI can be a required compiler input even when its module is hidden
 from source imports. Exposing every reachable BMI as an importable name
 would let applications accidentally depend on private implementation
-details. The [planner](../buck/rules_cpp/modules.bzl) publishes names
-separately from the [files needed to load them](../buck/rules_cpp/artifacts.bzl).
+details. The [planner](../rules/modules.bzl) publishes names
+separately from the [files needed to load them](../rules/artifacts.bzl).
 
 A static link can mask a missing public link dependency. If `net`
 re-exports `types` and the application calls a function defined there,
@@ -98,15 +100,15 @@ Prelude needs object identities during analysis so that it can plan
 archives and links. The imports of a generated source, or a source with
 conditional imports, may only be known after running the scanner.
 
-1. The [native adapter](../buck/rules_cpp/native.bzl) gives Prelude the
+1. The [native adapter](../rules/native.bzl) gives Prelude the
    declared object artifacts. The selected toolchain and header providers
    supply the command used for both scanning and compilation.
-2. The [dynamic action](../buck/rules_cpp/modules.bzl) reads P1689 scans
+2. The [dynamic action](../rules/modules.bzl) reads P1689 scans
    and dependency indices. It resolves names, diagnoses conflicts and
    schedules units in import order. An unimported implementation partition
    needs only an object, even when its file ends in `.cppm`.
-3. Prelude uses the resulting objects for native links. Inline tests reuse
-   the test-enabled module's objects. Editor commands carry their generated
+3. Prelude uses the resulting objects for native links. The [testing template](modules.md#inline-tests)
+   links the module's PIC archive into a separate test executable. Editor commands carry their generated
    sources and imported BMIs so a cold index can work before the final link.
 
 This division lets the module planner concentrate on information that
@@ -145,12 +147,11 @@ at the same Git revision still produce distinct targets. Resolve version
 conflicts at the [workspace boundary](dependencies.md#share-a-transitive-dependency).
 
 For a dependency with a manageable source list, use Prelude to fetch,
-patch and build it. When an upstream CMake or Bash build is needed,
-pass the selected toolchain settings to it and declare the installed
-headers and libraries that Buck2 consumes. Upstream projects can override
-flags. The [optional audit](recipes.md#audit-compiler-and-linker-options)
-can catch many such changes. A successful BMI load alone cannot establish
-that a separately built archive uses the same layout or ABI.
+patch and build it. If a project builds a dependency separately, publish
+its installed headers and libraries with `prebuilt_cxx_library`. Buck2
+can select among SDK variants, but the project must verify their compiler
+settings. A successful BMI load alone cannot establish that a separately
+built archive uses the same layout or ABI.
 
 Prefer [module interface sources](dependencies.md#external-module-sources)
 for cross-project consumption. Compile them under the consuming

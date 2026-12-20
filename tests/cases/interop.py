@@ -63,6 +63,11 @@ class Interop:
         os.environ.get("RULES_CPP_GCC"),
         "requires GNU g++ 16 and libstdc++ module sources",
     )
+    def test_gcc_interface_import(self):
+        self.use_starter("--with-gcc")
+        self.check_interface_import()
+
+    @unittest.skipUnless(os.environ.get("RULES_CPP_GCC"), "requires GCC modules")
     def test_gcc(self):
         self.use_starter("--with-gcc")
         self.write("plain/BUCK", 'cxx_test(name="smoke", srcs=["test.cc"])')
@@ -238,6 +243,7 @@ class Interop:
         self.use_starter("--with-gcc")
         report = json.loads(self.buck2("run", "toolchains//:doctor"))
         self.assertEqual(report["backend"], "gcc")
+        self.assertEqual(report["scanner"], report["compiler"])
         self.assertIn("-lstdc++", report["link"]["runtime"])
         self.assertTrue(os.access(report["mapper"], os.X_OK))
         self.write(

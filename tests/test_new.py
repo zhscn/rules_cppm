@@ -22,20 +22,24 @@ class Starter(unittest.TestCase):
             dest = Path(tmp) / "native"
             new.create(dest)
             for name in (".clang-format", ".clang-tidy"):
-                self.assertEqual((dest / name).read_bytes(), (new.ROOT / name).read_bytes())
+                self.assertEqual(
+                    (dest / name).read_bytes(), (new.ROOT / name).read_bytes()
+                )
             launcher = dest / "buck2"
             self.assertTrue(launcher.stat().st_mode & 0o111)
             self.assertEqual(launcher.read_bytes(), (new.ROOT / "buck2").read_bytes())
             self.assertFalse((dest / "vendor").exists())
             for package, source in [("math", "math.cppm"), ("app", "main.cc")]:
                 self.assertTrue((dest / package / source).is_file())
-                self.assertNotIn("srcs", (dest / package / "BUCK").read_text())
-            self.assertFalse((dest / "buck/recipes").exists())
+                self.assertIn("srcs = glob(", (dest / package / "BUCK").read_text())
             self.assertFalse((dest / "buck/gcc_modules").exists())
             self.assertFalse(list((dest / "buck/rules_cpp").glob("gcc.*")))
             for name in ("defs.bzl", "native.bzl", "toolchain.bzl"):
                 self.assertTrue((dest / "buck/rules_cpp" / name).is_file())
-            for package in ("config", "toolchains"):
+            self.assertFalse((dest / "buck/rules_cpp/test").exists())
+            for name in ("test.h", "main.cc"):
+                self.assertTrue((dest / "buck/testing" / name).is_file())
+            for package in ("config", "toolchains", "testing"):
                 for name in ("BUCK", "defs.bzl"):
                     self.assertTrue((dest / "buck" / package / name).is_file())
                 self.assertFalse((dest / "buck/rules_cpp" / package).exists())
@@ -47,26 +51,10 @@ class Starter(unittest.TestCase):
             self.assertIn("toolchains = buck/toolchains", config)
             self.assertIn("rules_cpp = buck/rules_cpp", config)
 
-    def test_recipes(self):
-        with tempfile.TemporaryDirectory() as tmp:
-            dest = Path(tmp) / "demo"
-            new.create(dest, with_recipes=True)
-            for name in (
-                "BUCK",
-                "defs.bzl",
-                "sdk.bzl",
-                "toolchain.bzl",
-                "recipe.py",
-                "install.sh",
-                "audit.py",
-            ):
-                self.assertTrue((dest / "buck/recipes" / name).is_file())
-
     def test_gcc_extension(self):
         with tempfile.TemporaryDirectory() as tmp:
             dest = Path(tmp) / "demo"
             new.create(dest, with_gcc=True)
-            self.assertFalse((dest / "buck/recipes").exists())
             self.assertIn(
                 "gcc_toolchains()", (dest / "buck/toolchains/BUCK").read_text()
             )

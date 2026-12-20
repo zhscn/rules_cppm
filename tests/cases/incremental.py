@@ -17,7 +17,7 @@ class Incremental:
             "local/BUCK",
             """
             load("@rules_cpp//:defs.bzl", "cpp_module", "cpp_module_binary")
-            cpp_module(name = "m", srcs=["m.cppm","api.ccm","a.cc","extra.cc"])
+            cpp_module(name = "m", headers=glob(["*.h","*.hh"]), srcs=["m.cppm","api.ccm","a.cc","extra.cc"])
             cpp_module_binary(name = "app", srcs=["main.cc"],deps=[":m"])
             """,
         )
@@ -69,7 +69,7 @@ class Incremental:
         build(2)
         self.assertFalse(self.read("//local:m[plan]")["extra.cc"]["bmi"])
 
-        self.replace("local/BUCK", 'name = "m",', 'name = "m", headers = ["local.h"],')
+        self.replace("local/BUCK", 'glob(["*.h","*.hh"])', '["local.h"]')
         self.buck2(
             "build", target, error="Undeclared C++ input 'local/detail value.hh'"
         )
@@ -79,7 +79,7 @@ class Incremental:
             "optional/BUCK",
             """
             load("@rules_cpp//:defs.bzl", "cpp_module_binary")
-            cpp_module_binary(name = "app")
+            cpp_module_binary(name = "app", srcs=["main.cc"], headers=glob(["*.hh"]))
             """,
         )
         self.write(
@@ -194,7 +194,7 @@ class Incremental:
                 folder + "/BUCK",
                 """
                 load("@rules_cpp//:defs.bzl", "cpp_module", "cpp_module_binary")
-                cpp_module(name="api",srcs=["api.cppm","part.cppm","extra.cc"])
+                cpp_module(name="api",headers=["config.h"],srcs=["api.cppm","part.cppm","extra.cc"])
                 cpp_module_binary(name="app",srcs=["main.cc"],deps=[":api"])
             """,
             )
@@ -248,14 +248,14 @@ class Incremental:
                 f"{name}/BUCK",
                 f"""
                 load("@rules_cpp//:defs.bzl", "cpp_module")
-                cpp_module(name = "{name}", deps = {deps}, visibility = ["PUBLIC"])
+                cpp_module(name = "{name}", srcs = ["{name}.cppm"], deps = {deps}, visibility = ["PUBLIC"])
                 """,
             )
         self.write(
             "client/BUCK",
             """
             load("@rules_cpp//:defs.bzl", "cpp_module_binary")
-            cpp_module_binary(name = "app", deps = ["//mid:mid", "//leaf:leaf"])
+            cpp_module_binary(name = "app", srcs = ["main.cc", "both.cc"], deps = ["//mid:mid", "//leaf:leaf"])
             """,
         )
         self.write("leaf/leaf.cppm", "export module leaf;\nexport constexpr int k = 1;")

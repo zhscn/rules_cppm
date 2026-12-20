@@ -12,10 +12,11 @@ class Instrumentation:
         self.write(
             "mix/BUCK",
             """
-            load("@rules_cpp//:defs.bzl", "cpp_module", "cpp_module_binary")
+            load("@rules_cpp//:defs.bzl", "cpp_module_binary")
+            load("//buck/testing:defs.bzl", "tested_cpp_module")
             cxx_library(name="native", srcs=["native.cc"], exported_headers=["native.h"])
-            cpp_module(name="math", srcs=["math.cppm"], deps=[":native"],
-                       archive_contents="normal", inline_tests=True)
+            tested_cpp_module(name="math", srcs=["math.cppm"], deps=[":native"],
+                       archive_contents="normal")
             cpp_module_binary(name="prog", srcs=["main.cc"], deps=[":math"])
             """,
         )
@@ -78,9 +79,7 @@ class Instrumentation:
     def test_clang_coverage(self):
         self.use_starter()
         self.mixed_sources()
-        self.replace(
-            "mix/BUCK", "inline_tests=True", 'inline_tests=True, link_style="shared"'
-        )
+        self.replace("mix/BUCK", 'name="math",', 'name="math", link_style="shared",')
         flags = ("-m", "coverage")
         self.buck2(
             "test",
@@ -119,11 +118,10 @@ class Instrumentation:
                 self.assertTrue(path.is_file(), path)
             return files
 
-        files = notes("//mix:math-test")
+        files = notes("//mix:math")
         note = next(p for p in files if p.name == "math.cppm.gcno")
-        self.assertIn("native.cc.gcno", [p.name for p in files])
+        self.assertIn("native.cc.gcno", [p.name for p in notes("//mix:prog")])
         self.assertIn(note, notes("//mix:prog"))
-        self.assertIn(note, notes("//mix:math"))
         self.assertIn(
             "GcnoFilesInfo",
             self.buck2("audit", "providers", "//mix:prog", *flags, "--list"),

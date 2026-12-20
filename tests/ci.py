@@ -4,21 +4,22 @@ import unittest
 
 from integration import Project
 
-# These tests need a RocksDB checkout or GCC 16.
 names = {
     name
     for name in unittest.defaultTestLoader.getTestCaseNames(Project)
-    if name != "test_rocksdb" and not name.startswith("test_gcc")
+    if not name.startswith("test_gcc")
 }
 required = {
     "test_starter",
-    "test_prepare",
+    "test_module_flags",
     "test_unit_outputs",
     "test_split_dwarf",
     "test_clang_coverage",
     "test_prelude_compdb",
     "test_native_runtime",
     "test_inline_test_labels",
+    "test_interface_import",
+    "test_module_with_native_test",
     "test_standard_module_visibility",
     "test_example",
     "test_module_cache_upload",
@@ -46,8 +47,6 @@ required = {
     "test_select",
     "test_incremental_matrix",
     "test_deep_invalidation",
-    "test_cmake_package",
-    "test_cpp_recipe",
     "test_vendor_sources",
 }
 if required - names:

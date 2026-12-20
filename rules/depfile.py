@@ -13,12 +13,12 @@ def compile_source(raw, depfile, *command):
     result = subprocess.run(command, check=False)
     if result.returncode:
         return result.returncode
-    validate_depfile(depfile, raw)
+    validate_depfile(raw, depfile)
     return 0
 
 
-def validate_depfile(depfile, raw=None):
-    rewrite_dep_file(raw or depfile, depfile)
+def validate_depfile(raw, depfile):
+    rewrite_dep_file(raw, depfile)
 
     # Local actions can open files outside their declared inputs. Buck2 ignores
     # unknown paths in a dep file, which would leave stale objects on later edits.
@@ -42,7 +42,9 @@ def validate_depfile(depfile, raw=None):
 
 
 if __name__ == "__main__":
-    if sys.argv[1] == "makefile":
+    if sys.argv[1] == "validate":
+        validate_depfile(*sys.argv[2:])
+    elif sys.argv[1] == "makefile":
         sys.exit(compile_source(*sys.argv[2:]))
     else:
         sys.exit(f"Expected a makefile depfile, got {sys.argv[1]}")

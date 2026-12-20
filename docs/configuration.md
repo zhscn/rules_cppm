@@ -1,7 +1,7 @@
 # Build configurations
 
 The [starter](../README.md#start-a-project) defines its build policy in
-[buck/config/](../buck/config/) and [buck/toolchains/](../buck/toolchains/).
+[buck/config/](../buck/config/), [buck/toolchains/](../buck/toolchains/) and [buck/testing/](../buck/testing/).
 Buck2 selects the project constraints for each requested target. The
 toolchain translates those choices into compiler and linker arguments.
 Projects with [their own Clang toolchain](workspace.md#use-an-existing-clang-toolchain)
@@ -15,16 +15,15 @@ same modifiers for [editor commands and diagnostics](tools.md).
 ## Compilation modes and presets
 
 Use `-m dbg`, `-m opt` or `-m fastbuild` to select a compilation mode.
-The mode controls optimization, debug information and `NDEBUG`. The
-[optional CMake recipe](recipes.md) also uses it to select a build type.
+The mode controls optimization, debug information and `NDEBUG`.
 The `debug` and `release` presets also set hardening, LTO and
 inline tests. For example, `-m opt` alone keeps the default inline tests.
 
-| Mode | C and C++ flags | CMake build type |
-| --- | --- | --- |
-| `dbg` (default) | `-g` | Debug |
-| `opt` | `-g0 -O2 -DNDEBUG` | Release |
-| `fastbuild` | Compiler defaults | Debug |
+| Mode | C and C++ flags |
+| --- | --- |
+| `dbg` (default) | `-g` |
+| `opt` | `-g0 -O2 -DNDEBUG` |
+| `fastbuild` | Compiler defaults |
 
 Named module libraries use PIC in every mode. Prelude selects the
 object variants for ordinary libraries. For explicit PIE on a
@@ -54,7 +53,7 @@ Each gets its own dependency graph, including the standard library modules.
 | libc++ checks | `hardening_none`, `hardening_fast`, `hardening_extensive`, `hardening_debug` |
 | Exceptions | `exceptions` (default), `no_exceptions` |
 | RTTI | `rtti` (default), `no_rtti` |
-| Link-time optimization | `no_lto`, `thin_lto` (also `thinlto`), `full_lto` |
+| Link-time optimization | `no_lto`, `thin_lto`, `full_lto` |
 | Inline tests | `tests`, `no_tests` |
 | [Split DWARF](instrumentation.md#split-dwarf-with-clang) | `split_dwarf` (Clang), `no_split_dwarf` (default) |
 | [Coverage](instrumentation.md) | `coverage`, `no_coverage` (default) |
@@ -97,8 +96,7 @@ set_cfg_modifiers(cpp_aliases().release)
 ```
 
 The toolchain defaults to C++23. For C++26, add `standard = "26"` to
-the existing `default_toolchains` call in `buck/toolchains/BUCK`. Keep
-any [recipe registration](recipes.md#enable-recipes) in that call.
+the existing `default_toolchains` call in `buck/toolchains/BUCK`.
 Set machine paths such as `llvm_prefix` in `.buckconfig.local`.
 
 ## Selecting complete module variants
@@ -113,9 +111,7 @@ Here `server` and `worker` are binaries in an `app/` package.
 ```
 
 The selected constraints apply to private imports, standard modules,
-objects and archives. A recipe can override its build policy with
-[`build_modifiers`](recipes.md#choose-a-package-configuration). Matching configured
-dependencies share actions across consumers.
+objects and archives. Matching configured dependencies share actions across consumers.
 
 Buck2 selects each target's configuration before Clang scans imports.
 Keep settings that affect the binary interface in the project toolchain.
@@ -158,7 +154,7 @@ libunwind. Some system libraries named `libunwind.so` lack the C++ exception
 unwinding symbols. If necessary, add the library directory with
 `-m libunwind -c rules_cpp.libunwind_dir=/path/to/llvm/lib`.
 
-For `import std` and `import std.compat`, the [standard library action](../buck/rules_cpp/stdlib.py)
+For `import std` and `import std.compat`, the [standard library action](../rules/stdlib.py)
 queries Clang with `-print-library-module-manifest-path` and the selected
 module flags. Declare `rules_cpp//:std` or `rules_cpp//:std.compat` as a
 dependency of the importer. Each configured library produces one BMI and
@@ -172,7 +168,7 @@ The starter registers Prelude's `system_cxx_toolchain` and a matching
 Prelude's `CxxToolchainInfo` supplies the compilers, archiver and
 ordered arguments. The module scanner and compiler also receive the
 target's local flags and inherited preprocessor requirements. Standard
-library modules, `toolchains//:doctor` and recipes read the toolchain directly,
+library modules and `toolchains//:doctor` read the toolchain directly,
 so adding a header dependency to one target leaves `std` unchanged.
 For example, to set project-wide warnings, add these arguments to the
 starter's `default_toolchains` call in `buck/toolchains/BUCK`.
@@ -185,12 +181,17 @@ default_toolchains(
 )
 ```
 
-`compile_flags` applies to C and C++. Use `c_flags` or `cxx_flags` for
-one language. Use `link_flags` for driver arguments needed only at link
-time. Flag lists accept Buck2 `select()`. The default toolchain passes
+Both templates put the selected configuration's defaults first, followed
+by `compile_flags` for both languages and then `c_flags` or `cxx_flags`.
+For example, with `-m release`, `compile_flags = ["-O1"]` and
+`cxx_flags = ["-O3"]`, the compiler sees `-O2 -O1` for C and
+`-O2 -O1 -O3` for C++. The last optimization level takes effect.
+Use `link_flags` for driver arguments needed only at link time.
+Flag lists accept Buck2 `select()`. The default toolchain passes
 `-pthread` to compilation and linking. Set `link_style` for the project's
 default link strategy. Select [shared library deployment](linking.md#linux-shared-libraries)
-with `runtime_dependency_handling`.
+with `runtime_dependency_handling` on either project toolchain. The configured
+Prelude C++ toolchain supplies the default for native and module targets.
 
 The Clang and GCC templates forward `post_link_flags` for trailing driver
 arguments and `link_ordering` for dependency order. GCC defaults to

@@ -3,6 +3,7 @@
 load("@prelude//:prelude_rule.bzl", "make_rule")
 load("@prelude//cxx:cxx.bzl", library_spec = "cxx_library")
 load("@prelude//cxx:cxx_context.bzl", "get_cxx_toolchain_info")
+load("@prelude//python_bootstrap:toolchain.bzl", "PythonBootstrapToolchainInfo")
 load(":artifacts.bzl", "CppModule", "gcc_mapper")
 load(":native.bzl", "library")
 load(":providers.bzl", "CppModuleInfo", "ModuleIndex")
@@ -54,7 +55,8 @@ def _impl(ctx):
     compiler = toolchain.cxx_compiler_info
     gcc = compiler.compiler_type == "gcc"
     bmi = ctx.actions.declare_output(name + (".gcm" if gcc else ".pcm"), has_content_based_path = False)
-    command = cmd_args("/usr/bin/python3", ctx.attrs._stdlib, compiler.compiler_type, name,
+    python = ctx.attrs._python[PythonBootstrapToolchainInfo].interpreter
+    command = cmd_args(python, "-B", ctx.attrs._stdlib, compiler.compiler_type, name,
                        compiler.compiler, compiler_flags(compiler), "-fPIC")
     index = ctx.actions.dynamic_output_new(_build(
         allow_cache_upload = module_cache_upload(ctx, compiler),
@@ -66,5 +68,8 @@ def _impl(ctx):
     return library(ctx, [obj], gcno = [gcno] if gcno else []) + [CppModuleInfo(compiler = compiler.compiler_type, index = index)]
 
 standard_module = make_rule(library_spec, impl_override = _impl, extra_attrs = {
+    "_python": attrs.toolchain_dep(
+        default = "toolchains//:python_bootstrap", providers = [PythonBootstrapToolchainInfo], exec_group = DefaultExecGroup,
+    ),
     "_stdlib": attrs.source(default = "rules_cpp//:stdlib.py"),
 })

@@ -57,7 +57,6 @@ def cpp_aliases(aliases = {}):
         "rtti": config + "rtti[on]",
         "no_rtti": config + "rtti[off]",
         "thin_lto": config + "lto[thin]",
-        "thinlto": config + "lto[thin]",
         "full_lto": config + "lto[full]",
         "no_lto": config + "lto[none]",
         "coverage": config + "coverage[on]",

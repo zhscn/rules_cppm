@@ -4,11 +4,14 @@ load(":artifacts.bzl", "CppModule")
 
 ModuleSourceNode = record(
     label = field(str),
-    manifest = field(dict),
+    module = field(str),
+    sources = field(dict[str, Artifact]),
+    deps = field(list[str]),
+    exported_deps = field(list[str]),
     plan = field(Artifact),
 )
 
-ModuleSources = transitive_set(args_projections = {"files": lambda node: node.manifest["sources"].values()})
+ModuleSources = transitive_set()
 
 ModuleIndex = provider(fields = {
     "primaries": provider_field(dict[str, CppModule]),
@@ -18,7 +21,6 @@ ModuleIndex = provider(fields = {
 CppModuleInfo = provider(fields = {
     "compiler": provider_field(str, default = "clang"),
     "index": provider_field(DynamicValue),
-    "graph": provider_field(ModuleSources | None, default = None),
 })
 
 # A response file alone cannot express the artifact dependencies of a command.

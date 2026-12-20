@@ -19,7 +19,6 @@ class Modules:
         self.replace("example/net/checksum.cc", "== 0xcbf43926UL", "== 0")
         self.buck2("test", NET, error="check failed")
         changed = self.actions()
-        self.assertNotIn("cpp_recipe", changed)
         self.assertEqual(
             [x for x in changed if x.startswith("cpp_compile ")],
             ["cpp_compile root//example/net:net checksum.cc"],
@@ -61,30 +60,6 @@ class Modules:
                 self.output(target + f"[object][{src}]"),
             )
 
-    def test_module_sources(self):
-        self.write(
-            "demo/BUCK",
-            """
-            load("@rules_cpp//:defs.bzl", "cpp_module")
-            genrule(name = "part", srcs = ["part.in"], out = "part.cppm", cmd = 'cp "$SRCS" "$OUT"')
-            cpp_module(name = "core", module = "api", srcs = ["mod.cc", ":part"])
-        """,
-        )
-        self.write("demo/mod.cc", "export module api;\nimport :part;")
-        self.write("demo/part.in", "export module api:part;")
-        self.write("demo/unused.cc", "export module api:unused;")
-        info = self.read("//demo:core[module-sources]")
-        self.assertEqual(info["target"], "root//demo:core")
-        self.assertEqual(info["module"], "api")
-        self.assertEqual(info["version"], 1)
-        self.assertCountEqual(info["sources"], ["mod.cc", "part.cppm"])
-        self.assertEqual(info["sources"]["mod.cc"], str(self.work / "demo/mod.cc"))
-        self.assertEqual(
-            Path(info["sources"]["part.cppm"]).read_text().strip(),
-            "export module api:part;",
-        )
-        self.assertFalse(self.actions())
-
     def test_generated_units(self):
         self.write(
             "client/BUCK",
@@ -116,16 +91,9 @@ class Modules:
         target = "//client:core"
         plan = self.read(target + "[plan]")
         self.assertEqual(plan["api/part.cppm"]["imports"], ["extra"])
-        manifest = self.read(target + "[module-sources]")
         db = self.compdb(target)
-        self.assertCountEqual(manifest["sources"], plan)
         self.assertCountEqual(
-            [
-                p
-                for node in manifest["graph"].values()
-                for p in node["sources"].values()
-            ],
-            [str(self.work / e["file"]) for e in db],
+            [Path(e["file"]).name for e in db], ["core.cc", "part.cppm", "extra.cc"]
         )
         self.assertTrue(self.output(target + "[bmi][api/part.cppm]").is_file())
         self.write("client/part.in", "broken")
@@ -143,7 +111,9 @@ class Modules:
         self.buck2(
             "build", "//math:math[plan]", error="missing direct dependency for std"
         )
-        self.replace("math/BUCK", "inline_tests = True", 'deps = ["rules_cpp//:std"]')
+        self.replace(
+            "math/BUCK", 'name = "math",', 'name = "math", deps = ["rules_cpp//:std"],'
+        )
         self.write("app/main.cc", "import math;\nint main(){return n;}")
         plan = self.read("//app:app[plan]")["main.cc"]
         self.assertIn("std", plan["indirect"])
@@ -171,12 +141,39 @@ class Modules:
         self.buck2("build", "//generated:hello")
         self.assert_program("//app:app", 0)
 
+    def check_interface_import(self):
+        self.write(
+            "importer/BUCK",
+            """
+            load("@rules_cpp//:defs.bzl", "cpp_module", "cpp_module_binary")
+            cpp_module(name="demo", srcs=["api.cppm", "detail.cc"])
+            cpp_module_binary(name="app", srcs=["main.cc"], deps=[":demo"])
+            """,
+        )
+        self.write(
+            "importer/detail.cc", "module demo:detail;\nint hidden(){return 42;}"
+        )
+        self.write(
+            "importer/api.cppm",
+            "export module demo;\nimport :detail;\nexport int value(){return hidden();}",
+        )
+        self.write("importer/main.cc", "import demo;\nint main(){return value();}")
+        self.assert_program("//importer:app", 42)
+        plan = self.read("//importer:demo[plan]")
+        self.assertEqual(plan["detail.cc"]["reason"], "imported-partition")
+        self.assertIn(
+            "demo:detail", self.read("//importer:app[plan]")["main.cc"]["indirect"]
+        )
+
+    def test_interface_import(self):
+        self.check_interface_import()
+
     def test_partitions(self):
         self.write(
             "core/BUCK",
             """
-            load("@rules_cpp//:defs.bzl", "cpp_module")
-            cpp_module(name = "core", inline_tests = True, deps = ["rules_cpp//:std.compat"])
+            load("//buck/testing:defs.bzl", "tested_cpp_module")
+            tested_cpp_module(name = "core", srcs = glob(["*.cc", "*.cppm"]), headers = ["local.h"], deps = ["rules_cpp//:std.compat"])
         """,
         )
         self.write("core/api.cc", "export module core;\nexport int value();")
@@ -219,11 +216,7 @@ class Modules:
             self.assertIn("std", data["value.cc"]["inputs"])
             self.assertEqual("core:detail" in data["value.cc"]["inputs"], enabled)
         self.write("core/api.cc", "export module core;\nimport :detail;")
-        self.buck2(
-            "build",
-            plan,
-            error="interface imports implementation partition core:detail",
-        )
+        self.assertTrue(self.read(plan)["detail.cppm"]["bmi"])
         self.write("core/api.cc", "export module core;\nimport missing;")
         self.buck2("build", plan, error="missing direct dependency for missing")
         self.write("core/extra.cc", "export module core;")
@@ -237,12 +230,42 @@ class Modules:
         self.write("core/extra.cc", "export module core:part;\nimport core;")
         self.buck2("build", plan, error="cycle detected")
 
+    def test_module_with_native_test(self):
+        self.use_starter()
+        (self.work / "buck/testing").rename(self.work / "unused-testing")
+        self.write(
+            "math/BUCK",
+            """
+            load("@rules_cpp//:defs.bzl", "cpp_module")
+            cpp_module(name="math", srcs=["math.cppm"], tests=[":check"])
+            cxx_test(name="check", srcs=["check.cc"], deps=[":math"])
+            """,
+        )
+        self.write(
+            "math/math.cppm",
+            """
+            export module math;
+            #ifdef CPP_TEST
+            #error Unexpected inline test configuration
+            #endif
+            export extern "C" int square(int n) { return n * n; }
+            """,
+        )
+        self.write(
+            "math/check.cc",
+            'extern "C" int square(int); int main() { return square(3) != 9; }',
+        )
+        self.buck2("test", "//math:math", "-m", "no_tests")
+        self.replace("math/check.cc", "!= 9", "!= 8")
+        self.buck2("test", "//math:math", "-m", "no_tests", error="1 TESTS FAILED")
+        self.assert_units([], [])
+
     def test_inline_test_modifiers(self):
         self.use_starter()
         self.replace(
             "math/BUCK",
-            "inline_tests = True,",
-            'inline_tests = True, modifiers = ["root//buck/config:rtti[off]"],',
+            'name = "math",',
+            'name = "math", modifiers = ["root//buck/config:rtti[off]"],',
         )
         self.write(
             "math/math.cppm",
@@ -267,8 +290,8 @@ class Modules:
         self.use_starter()
         self.replace(
             "math/BUCK",
-            "inline_tests = True,",
-            'inline_tests = True, labels = ["fast"],',
+            'name = "math",',
+            'name = "math", labels = ["fast"],',
         )
         self.buck2("test", "//math:math", "--include", "fast")
         self.buck2("run", "//math:math-test")
@@ -293,18 +316,13 @@ class Modules:
             "solo/BUCK",
             """
             load("@rules_cpp//:defs.bzl", "cpp_module_binary")
-            load("//buck/recipes:defs.bzl", "cpp_recipe")
-            cpp_recipe(name="config", script="config.sh", sub_targets=["include"])
-            prebuilt_cxx_library(name="headers", header_only=True, header_dirs=[":config[include]"])
-            cpp_module_binary(name="solo", deps=select({
+            genrule(name="config", out="include", cmd='mkdir -p "$OUT" && echo "#define VALUE 42" > "$OUT/opt.h"')
+            prebuilt_cxx_library(name="headers", header_only=True, header_dirs=[":config"])
+            cpp_module_binary(name="solo", srcs=["main.cc"], deps=select({
                 "root//buck/config:compilation_mode[opt]": [":headers"],
                 "DEFAULT": [],
             }))
             """,
-        )
-        self.write(
-            "solo/config.sh",
-            'mkdir "$CMK_PREFIX/include"; echo "#define VALUE 42" > "$CMK_PREFIX/include/opt.h"',
         )
         self.write(
             "solo/main.cc",
@@ -318,6 +336,6 @@ class Modules:
         """,
         )
         self.assert_program("//solo:solo", 0)
-        self.assertNotIn("cpp_recipe", self.actions())
+        self.assertNotIn("root//solo:config", self.buck2("log", "what-ran"))
         self.assert_program("//solo:solo", 42, *RELEASE)
-        self.assertIn("cpp_recipe", self.actions())
+        self.assertIn("root//solo:config", self.buck2("log", "what-ran"))

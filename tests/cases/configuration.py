@@ -1,5 +1,7 @@
 import json
+import os
 import shutil
+import unittest
 from pathlib import Path
 
 from workspace import ASAN, RELEASE, ROOT
@@ -7,7 +9,38 @@ from workspace import ASAN, RELEASE, ROOT
 
 class Configuration:
     def test_toolchain_distribution(self):
-        self.use_starter("--with-recipes")
+        self.use_starter()
+        # A bootstrap interpreter can be a command with its own artifact inputs.
+        self.write(
+            "buck/toolchains/bootstrap.bzl",
+            """
+            def _impl(ctx):
+                return [DefaultInfo(), RunInfo(args=cmd_args("/bin/sh", ctx.attrs.src))]
+            interpreter = rule(impl=_impl, attrs={"src": attrs.source()})
+            """,
+        )
+        log = self.work / "python.log"
+        self.write(
+            "buck/toolchains/bootstrap.sh",
+            f'''echo "$*" >> "{log}"
+            exec python3 "$@"''',
+        )
+        common = "buck/toolchains/common.bzl"
+        self.replace(
+            common,
+            'load("@prelude//toolchains:python.bzl", "system_python_bootstrap_toolchain")',
+            'load("@prelude//toolchains:python.bzl", "python_bootstrap_toolchain")',
+        )
+        self.replace(
+            common,
+            "system_python_bootstrap_toolchain(name",
+            'python_bootstrap_toolchain(interpreter=":interpreter", name',
+        )
+        self.replace(
+            "buck/toolchains/BUCK",
+            'load(":defs.bzl", "default_toolchains")',
+            'load(":defs.bzl", "default_toolchains")\nload(":bootstrap.bzl", "interpreter")\ninterpreter(name="interpreter", src="bootstrap.sh")',
+        )
         self.replace(
             ".buckconfig.local",
             f"llvm_prefix = {self.prefix}",
@@ -15,8 +48,8 @@ class Configuration:
         )
         self.replace(
             "buck/toolchains/BUCK",
-            "default_toolchains(recipe_toolchain",
-            'default_toolchains(distribution=":sdk", recipe_toolchain',
+            "default_toolchains()",
+            'default_toolchains(distribution=":sdk")',
         )
         # A tiny SDK keeps this test offline even when LLVM lives under /usr.
         with (self.work / "buck/toolchains/BUCK").open("a") as file:
@@ -45,21 +78,8 @@ genrule(
             "check/BUCK",
             """
             load("@rules_cpp//:defs.bzl", "cpp_module", "cpp_module_binary")
-            load("//buck/recipes:defs.bzl", "cpp_recipe")
-            cpp_recipe(name="probe", script="probe.sh")
             cpp_module(name="value", srcs=["value.cppm"], deps=["rules_cpp//:std"])
             cpp_module_binary(name="app", srcs=["main.cc"], deps=[":value"])
-            """,
-        )
-        self.write(
-            "check/probe.sh",
-            """
-            set -eu
-            for tool in "$CC" "$CXX" "$AR" "$NM" "$RANLIB"; do
-                test -x "$tool"
-                test "${tool%/*}" = "${CC%/*}"
-            done
-            cp "${CC%/*}/../version" "$CMK_PREFIX/version"
             """,
         )
         self.write(
@@ -72,9 +92,10 @@ genrule(
         self.assertTrue(str(root).startswith("buck-out/"))
         self.assertEqual(report["scanner"], str(root / "bin/clang-scan-deps"))
         self.assertEqual(report["tools"]["archiver"], [str(root / "bin/llvm-ar")])
-        self.assertEqual((self.output("//check:probe") / "version").read_text(), "41\n")
         target = "//check:app"
         self.assert_program(target, 42)
+        for script in ("doctor.py", "stdlib.py", "depfile.py"):
+            self.assertIn(script, log.read_text())
         self.assert_program(target, 42)
         self.assertEqual(self.actions(), [])
         self.output("//check:app[dwp]", "-m", "split_dwarf")
@@ -84,7 +105,6 @@ genrule(
         actions = self.actions()
         for category in ["cpp_scan", "cpp_std", "cpp_compile", "cxx_link_executable"]:
             self.assertTrue(any(a.startswith(category) for a in actions), actions)
-        self.assertEqual((self.output("//check:probe") / "version").read_text(), "42\n")
         self.replace(
             "buck/toolchains/BUCK",
             'distribution=":sdk"',
@@ -213,6 +233,42 @@ genrule(
             self.assertCountEqual(plan["imports"], ["a", "b"])
             self.buck2("build", "//edge:app", error="-Wmodule-file-config-mismatch")
 
+    def test_clang_flag_order(self):
+        self.use_starter()
+        self.check_flag_order("default_toolchains")
+
+    @unittest.skipUnless(os.environ.get("RULES_CPP_GCC"), "requires GNU modules")
+    def test_gcc_flag_order(self):
+        self.use_starter("--with-gcc")
+        self.check_flag_order("gcc_toolchains")
+
+    def check_flag_order(self, register):
+        self.replace(
+            "buck/toolchains/BUCK",
+            register + "()",
+            register + '(compile_flags=["-O1"], c_flags=["-O0"], cxx_flags=["-O3"])',
+        )
+        for modifier, mode in [
+            ("debug", "dbg"),
+            ("fastbuild", "fastbuild"),
+            ("release", "opt"),
+        ]:
+            report = json.loads(
+                self.buck2("run", "toolchains//:doctor", "-m", modifier)
+            )
+            self.assertEqual(report["mode"], mode)
+        self.write("native/BUCK", 'cxx_library(name="lib", srcs=["a.c", "b.cc"])')
+        self.write("native/a.c", "int a(void) { return 1; }")
+        self.write("native/b.cc", "int b() { return 2; }")
+        for target in ("//native:lib", "//math:math"):
+            entries = self.read(target + "[compilation-database]", *RELEASE)
+            self.assertEqual(len(entries), 2 if target == "//native:lib" else 1)
+            for entry in entries:
+                options = [arg for arg in entry["arguments"] if arg.startswith("-O")]
+                last = "-O0" if entry["file"].endswith(".c") else "-O3"
+                self.assertEqual(options[-3:], ["-O2", "-O1", last])
+        self.assert_program("//app:app", 0, *RELEASE)
+
     def test_project_config(self):
         self.replace(
             "PACKAGE",
@@ -221,7 +277,7 @@ genrule(
         )
         self.write(
             "demo/BUCK",
-            'load("@rules_cpp//:defs.bzl", "cpp_module_binary")\ncpp_module_binary(name="app")',
+            'load("@rules_cpp//:defs.bzl", "cpp_module_binary")\ncpp_module_binary(name="app", srcs=["main.cc"])',
         )
         self.write("demo/main.cc", "int main(){}")
         self.replace(
@@ -295,7 +351,7 @@ genrule(
             "runtime/BUCK",
             """
             load("@rules_cpp//:defs.bzl", "cpp_module_binary")
-            cpp_module_binary(name = "app", compiler_flags = ["-Werror"])
+            cpp_module_binary(name = "app", srcs=["main.cc", "raise.cc"], compiler_flags = ["-Werror"])
             """,
         )
         self.write(
@@ -362,7 +418,7 @@ genrule(
             "client/BUCK",
             """
             load("@rules_cpp//:defs.bzl", "cpp_module_binary")
-            cpp_module_binary(name = "app", deps=["rules_cpp//:std.compat"])
+            cpp_module_binary(name = "app", srcs=["main.cc"], deps=["rules_cpp//:std.compat"])
             """,
         )
         self.write(
@@ -416,6 +472,7 @@ genrule(
         # An existing workspace supplies only its toolchains and a project platform.
         # A library's PACKAGE must leave these choices to the consuming workspace.
         self.use_starter()
+        self.replace("math/BUCK", "//buck/testing:", "@root//buck/testing:")
         library = self.work
         revision = self.git_commit(library, "math library")
         self.use_starter()
@@ -427,6 +484,11 @@ genrule(
         )
         self.replace("app/BUCK", "//math:math", "calc//math:math")
         (self.work / "PACKAGE").unlink()
+        self.replace(
+            "buck/testing/defs.bzl",
+            'get_root_cell_name() + "//buck/config:tests[on]"',
+            '"toolchains//:stage[edit]"',
+        )
         shutil.rmtree(self.work / "buck/config")
         (self.work / "buck/toolchains/defs.bzl").unlink()
         self.write(
@@ -455,7 +517,7 @@ genrule(
                 }),
                 link_flags=["-stdlib=libc++"], visibility=["PUBLIC"],
             )
-            module_toolchain(name="modules", prefix=prefix, test_constraints=[":stage[edit]"])
+            module_toolchain(name="modules", prefix=prefix, visibility=["PUBLIC"])
             """,
         )
         app, lib = "//app:app", "calc//math:math"
@@ -475,7 +537,7 @@ genrule(
         self.buck2("test", lib)
         with self.assertRaisesRegex(AssertionError, "NO TESTS RAN"):
             self.buck2("test", lib, *ship)
-        self.replace("buck/toolchains/BUCK", ', test_constraints=[":stage[edit]"]', "")
+        self.replace("buck/testing/defs.bzl", "stage[edit]", "stage[ship]")
         self.buck2("test", lib, *ship)
 
     def test_prelude_toolchain(self):
@@ -487,7 +549,6 @@ genrule(
             load("@prelude//toolchains:python.bzl", "system_python_bootstrap_toolchain")
             load("@prelude//toolchains:genrule.bzl", "system_genrule_toolchain")
             load("@rules_cpp//:toolchain.bzl", "module_toolchain")
-            load("@root//buck/recipes:toolchain.bzl", "recipe_toolchain")
             load(":doctor.bzl", "toolchain_doctor")
             system_python_bootstrap_toolchain(name="python_bootstrap", visibility=["PUBLIC"])
             system_genrule_toolchain(name="genrule", visibility=["PUBLIC"])
@@ -503,21 +564,15 @@ genrule(
                 link_flags=["-stdlib=libc++", "-Wl,--as-needed"],
                 visibility=["PUBLIC"],
             )
-            module_toolchain(name="modules", prefix=prefix)
+            module_toolchain(name="modules", prefix=prefix, visibility=["PUBLIC"])
             toolchain_doctor()
-            recipe_toolchain(
-                name="recipes", prefix=prefix, standard="23", compilation_mode="dbg",
-                visibility=["PUBLIC"],
-            )
         """,
         )
         self.write(
             "client/BUCK",
             """
             load("@rules_cpp//:defs.bzl", "cpp_module_binary")
-            load("//buck/recipes:defs.bzl", "cpp_recipe")
-            cpp_module_binary(name="app", deps=["rules_cpp//:std"])
-            cpp_recipe(name="pkg", script="build.sh")
+            cpp_module_binary(name="app", srcs=["main.cc"], deps=["rules_cpp//:std"])
         """,
         )
         self.write(
@@ -527,34 +582,11 @@ genrule(
             int main(){ return std::array{FROM_CXX}.front(); }
         """,
         )
-        self.write(
-            "client/build.sh",
-            """
-            set -eu
-            [[ $CFLAGS == *-DFROM_C* && $CXXFLAGS == *-DFROM_CXX=42* ]]
-            [[ $LDFLAGS == *-Wl,--as-needed* ]]
-            [[ $AR == */llvm-ar && $RANLIB == */llvm-ranlib && $NM == */llvm-nm ]]
-            echo "$CMK_BUILD_TYPE" > "$CMK_PREFIX/result"
-            cp "$CMK_TOOLCHAIN_FILE" "$CMK_PREFIX/sdk.cmake"
-        """,
-        )
         self.assert_program("//client:app", 42)
         self.assertIn("-DFROM_CXX=42", dict(self.commands())["cpp_std std"])
         report = json.loads(self.buck2("run", "toolchains//:doctor"))
         self.assertIn("-DFROM_CXX=42", report["module_flags"])
         self.assertIn("-Wl,--as-needed", report["link_flags"])
-        package = self.output("//client:pkg")
-        self.assertEqual((package / "result").read_text().strip(), "Debug")
-        self.assertIn("CMAKE_CXX_STANDARD 23", (package / "sdk.cmake").read_text())
-        self.replace("buck/toolchains/BUCK", 'standard="23", ', "")
-        self.replace(
-            "buck/toolchains/BUCK",
-            'compilation_mode="dbg"',
-            'compilation_mode="Profile"',
-        )
-        package = self.output("//client:pkg")
-        self.assertEqual((package / "result").read_text().strip(), "Profile")
-        self.assertNotIn("CMAKE_CXX_STANDARD", (package / "sdk.cmake").read_text())
 
     def test_toolchain_prefix(self):
         self.write(
@@ -590,17 +622,15 @@ genrule(
         self.assertTrue(report["buck2_pin"]["digest"])
         self.assertTrue(report["target"])
         self.assertIn("-lc++", report["link"]["runtime"])
-        self.assertNotIn("cmake_version", report)
         self.assertEqual(report["errors"], [])
         self.assertFalse(
             any(
-                action.startswith(("cpp_scan", "cpp_compile", "cpp_recipe"))
+                action.startswith(("cpp_scan", "cpp_compile"))
                 for action in self.actions()
             )
         )
         plain = "toolchains//:doctor"
         defaults = json.loads(self.buck2("run", plain))
-        self.assertNotIn("cmake_version", defaults)
         self.assertEqual(defaults["pic_behavior"], "module-pic")
         bindir = self.work / "missing/bin"
         bindir.mkdir(parents=True)
@@ -615,26 +645,3 @@ genrule(
         self.write("missing/bin/clang-scan-deps", "#!/bin/sh\necho LLVM version 1.0.0")
         (bindir / "clang-scan-deps").chmod(0o755)
         self.buck2("run", plain, error="Compiler and scanner versions differ")
-
-    def test_recipe_audit_settings(self):
-        import runpy
-
-        settings = runpy.run_path(str(ROOT / "buck/recipes/audit.py"))["settings"]
-        vectors = [
-            (["-fno-signed-char"], "unsigned-char", True),
-            (["-funsigned-char"], "unsigned-char", True),
-            (["-funsigned-char", "-fsigned-char"], "unsigned-char", False),
-            (["-fno-signed-char", "-fno-unsigned-char"], "unsigned-char", False),
-            (["-fpack-struct"], "pack-struct", "1"),
-            (["-fpack-struct=2", "-fno-pack-struct"], "pack-struct", "default"),
-            (["-U_GLIBCXX_DEBUG"], "_GLIBCXX_DEBUG", None),
-            (["-D_GLIBCXX_DEBUG", "-U", "_GLIBCXX_DEBUG"], "_GLIBCXX_DEBUG", None),
-            (["-U_GLIBCXX_DEBUG", "-D", "_GLIBCXX_DEBUG=1"], "_GLIBCXX_DEBUG", "1"),
-        ]
-        for flags, key, expected in vectors:
-            with self.subTest(flags=flags):
-                actual = settings(flags, True)
-                if expected is None:
-                    self.assertNotIn(key, actual)
-                else:
-                    self.assertEqual(actual[key], expected)

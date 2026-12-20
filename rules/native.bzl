@@ -5,13 +5,12 @@ load("@prelude//:prelude_rule.bzl", "make_rule")
 load("@prelude//cxx:comp_db.bzl", "create_compilation_database", "make_compilation_db_info")
 load("@prelude//cxx:compile.bzl", "cxx_objects_sub_targets")
 load("@prelude//cxx:compile_types.bzl", "CxxCompileOutput", "CxxSrcCompileCommand")
-load("@prelude//cxx:cxx.bzl", binary_spec = "cxx_binary", library_spec = "cxx_library", test_spec = "cxx_test")
+load("@prelude//cxx:cxx.bzl", binary_spec = "cxx_binary", library_spec = "cxx_library")
 load("@prelude//cxx:cxx_context.bzl", "get_cxx_platform_info", "get_cxx_toolchain_info")
 load("@prelude//cxx:cxx_executable.bzl", "cxx_executable")
 load("@prelude//cxx:cxx_flags.bzl", "cxx_attr_flags")
 load("@prelude//cxx:cxx_library.bzl", "cxx_library_parameterized")
 load("@prelude//cxx:cxx_library_utility.bzl", "cxx_attr_use_content_based_paths")
-load("@prelude//cxx:cxx_sources.bzl", "get_srcs_with_flags")
 load("@prelude//cxx:cxx_toolchain_types.bzl", "RuntimeDependencyHandling")
 load("@prelude//cxx:cxx_types.bzl", "CxxRuleAdditionalParams", "CxxRuleConstructorParams", "CxxRuleProviderParams", "CxxRuleSubTargetParams")
 load("@prelude//cxx:cxx_utility.bzl", "cxx_attrs_get_allow_cache_upload")
@@ -21,15 +20,12 @@ load("@prelude//cxx:headers.bzl", "cxx_get_regular_cxx_headers_layout")
 load("@prelude//linking:link_info.bzl", "CxxSanitizerRuntimeInfo", "LibOutputStyle", "LinkArgs", "LinkCommandDebugOutputInfo")
 load("@prelude//linking:types.bzl", "LinkPreference")
 load("@prelude//python:manifest.bzl", "create_manifest_for_entries")
-load("@prelude//test:inject_test_run_info.bzl", "inject_test_run_info")
-load("@prelude//tests:re_utils.bzl", "get_re_executors_from_props")
 load("@prelude//unix:providers.bzl", "UnixEnv", "create_unix_env_info")
 load(":compile.bzl", "module_inputs")
 load(":outputs.bzl", "module_outputs")
 load(":providers.bzl", "CppModuleInfo", "ModuleCompilationInfo")
 load(":toolchain.bzl", "ModuleTools", "module_tools_dep")
 
-_TestObjects = provider(fields = {"objects": provider_field(list[Artifact])})
 
 def _objects(objects):
     outputs = [CxxCompileOutput(object = obj) for obj in objects]
@@ -87,12 +83,12 @@ def library(ctx, objects, subtargets = {}, gcno = []):
                 break
     return providers
 
-def _executable(ctx, objects, subtargets = {}, runner = False, gcno = []):
+def _executable(ctx, objects, subtargets = {}, gcno = []):
     toolchain = get_cxx_toolchain_info(ctx)
-    runtime = ctx.attrs.runtime_dependency_handling or ctx.attrs._tools[ModuleTools].runtime_dependency_handling
+    runtime = ctx.attrs.runtime_dependency_handling
     params = _native_params(
         ctx, objects,
-        rule_type = "cxx_test" if runner else "cxx_binary",
+        rule_type = "cxx_binary",
         executable_name = ctx.attrs.executable_name,
         # The pinned executable constructor appends extra_link_args after dependencies.
         extra_link_args = [LinkArgs(flags = cmd_args(ctx.attrs.post_linker_flags))] if ctx.attrs.post_linker_flags else [],
@@ -100,16 +96,14 @@ def _executable(ctx, objects, subtargets = {}, runner = False, gcno = []):
         force_remote_link_if_capable = ctx.attrs.link_execution_preference == "remote",
         link_preference = LinkPreference(ctx.attrs.link_preference),
         prefer_stripped_objects = ctx.attrs.prefer_stripped_objects,
-        srcs = get_srcs_with_flags(ctx) if runner else [],
-        compiler_flags = ctx.attrs.compiler_flags if runner else [],
+        srcs = [],
         runtime_dependency_handling = RuntimeDependencyHandling(runtime) if runtime else toolchain.runtime_dependency_handling,
     )
-    exe = cxx_executable(ctx, params, is_cxx_test = runner)
+    exe = cxx_executable(ctx, params)
     run = cmd_args(exe.binary, hidden = exe.runtime_files)
     debug = exe.external_debug_info_artifacts if toolchain.materialize_external_debug_info else []
     sub = dict(exe.sub_targets, **subtargets)
-    if not runner:
-        sub["objects"] = _objects(objects)
+    sub["objects"] = _objects(objects)
     notes = dedupe(exe.gcno_files + gcno)
     if notes:
         sub["gcno"] = _gcno_manifest(ctx, notes)
@@ -119,30 +113,12 @@ def _executable(ctx, objects, subtargets = {}, runner = False, gcno = []):
     ]
     if notes:
         providers.append(GcnoFilesInfo(gcno_files = notes))
-    if runner:
-        executors = get_re_executors_from_props(ctx)
-        test = ExternalRunnerTestInfo(
-            type = "custom",
-            command = [run] + ctx.attrs.args,
-            env = ctx.attrs.env,
-            labels = ctx.attrs.labels,
-            contacts = ctx.attrs.contacts,
-            default_executor = executors.default_executor,
-            executor_overrides = executors.executor_overrides,
-            # A Git cell may have no materialized working directory on this host.
-            run_from_project_root = True,
-            use_project_relative_paths = executors.use_project_relative_paths,
-            supports_test_execution_caching = ctx.attrs.supports_test_execution_caching,
-        )
-        providers.extend(inject_test_run_info(ctx, test))
-        providers.append(exe.compilation_db)
-    else:
-        providers.append(RunInfo(args = run))
-        manifest = create_manifest_for_entries(ctx = ctx, name = "unix_env", entries = [(ctx.label.name, exe.binary, "")])
-        providers.append(create_unix_env_info(
-            actions = ctx.actions,
-            env = UnixEnv(label = ctx.label, binaries = [manifest]),
-        ))
+    providers.append(RunInfo(args = run))
+    manifest = create_manifest_for_entries(ctx = ctx, name = "unix_env", entries = [(ctx.label.name, exe.binary, "")])
+    providers.append(create_unix_env_info(
+        actions = ctx.actions,
+        env = UnixEnv(label = ctx.label, binaries = [manifest]),
+    ))
     if exe.link_command_debug_output:
         providers.append(LinkCommandDebugOutputInfo(debug_outputs = [exe.link_command_debug_output]))
     if exe.sanitizer_runtime_files:
@@ -186,9 +162,7 @@ def _impl(ctx):
     subtargets["full-compilation-database"] = [database]
     if owner:
         providers = library(ctx, outputs.objects, subtargets, gcno = outputs.gcno)
-        providers.append(CppModuleInfo(compiler = backend, index = outputs.index, graph = outputs.graph))
-        if ctx.attrs.section:
-            providers.append(_TestObjects(objects = outputs.objects))
+        providers.append(CppModuleInfo(compiler = backend, index = outputs.index))
     else:
         providers = _executable(ctx, outputs.objects, subtargets, gcno = outputs.gcno)
     providers.append(make_compilation_db_info(entries, [], get_cxx_toolchain_info(ctx), get_cxx_platform_info(ctx)))
@@ -197,27 +171,12 @@ def _impl(ctx):
     ))
     return providers
 
-def _test_impl(ctx):
-    subject = ctx.attrs.subject
-    notes = subject[GcnoFilesInfo].gcno_files if GcnoFilesInfo in subject else []
-    return _executable(ctx, subject[_TestObjects].objects, runner = True, gcno = notes)
-
 _attrs = {
     "units": attrs.list(attrs.source()),
     "unit_headers": attrs.list(attrs.source()),
     "module": attrs.string(default = ""),
-    "section": attrs.string(default = ""),
     "_tools": module_tools_dep(DefaultExecGroup),
-    "_test_header": attrs.source(default = "rules_cpp//test:test.h"),
 }
 
 module_library = make_rule(library_spec, extra_attrs = _attrs, impl_override = _impl)
 module_binary = make_rule(binary_spec, extra_attrs = _attrs, impl_override = _impl)
-module_test = make_rule(
-    test_spec,
-    extra_attrs = {
-        "subject": attrs.dep(providers = [_TestObjects]),
-        "_tools": module_tools_dep(DefaultExecGroup),
-    },
-    impl_override = _test_impl,
-)

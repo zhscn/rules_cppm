@@ -67,10 +67,10 @@ class Linking:
         self.write("math/data.txt", "42")
         self.replace(
             "math/BUCK",
-            "cpp_module(",
+            "tested_cpp_module(",
             """
 cxx_flags(name="common", compiler_flags=["-DSHARED=1"])
-cpp_module(
+tested_cpp_module(
     flags=[":common"],
     lang_compiler_flags={"cxx": ["-DLANG=1"]},
     lang_preprocessor_flags={"cxx": ["-DPP=1"]},
@@ -119,7 +119,7 @@ extern "C" char *getenv(const char*);""",
         ):
             self.write(
                 "bad/BUCK",
-                f'load("@rules_cpp//:defs.bzl", "cpp_module_binary")\ncpp_module_binary(name="bad", {attr}=True)',
+                f'load("@rules_cpp//:defs.bzl", "cpp_module_binary")\ncpp_module_binary(name="bad", srcs=["main.cc"], {attr}=True)',
             )
             self.buck2(
                 "targets", "//bad:bad", error=f"Unsupported module attribute '{attr}'"
@@ -377,50 +377,65 @@ extern "C" char *getenv(const char*);""",
             providers = self.buck2("audit", "providers", target, "--list")
             for name in [
                 "DistInfo",
-                "LinkCommandDebugOutputInfo",
+                "LinkCommandDebugOutputInfo"
+                if target == "//app:app"
+                else "ExternalRunnerTestInfo",
                 "CxxCompilationDbInfo",
                 "RunInfo",
             ]:
                 self.assertIn(" - " + name, providers)
         self.replace(
             "math/BUCK",
-            "inline_tests = True,",
-            'inline_tests = True, preferred_linkage = "shared",',
+            'name = "math",',
+            'name = "math", preferred_linkage = "shared",',
         )
+        self.write(
+            "plain/BUCK",
+            """
+            cxx_library(name="lib", srcs=["lib.cc"], preferred_linkage="shared")
+            cxx_binary(name="app", srcs=["main.cc"], deps=[":lib"])
+            cxx_test(name="test", srcs=["main.cc"], deps=[":lib"])
+            """,
+        )
+        self.write("plain/lib.cc", "int value(){return 42;}")
+        self.write("plain/main.cc", "int value(); int main(){return value()!=42;}")
+
+        def paths(target):
+            exe = self.output(target)
+            return subprocess.check_output(["readelf", "-d", exe], text=True)
+
+        targets = ["//app:app", "//plain:app", "//plain:test"]
+        for target in targets:
+            self.assertIn("$ORIGIN", paths(target))
+        self.buck2("test", "//plain:test")
         self.replace(
             "buck/toolchains/BUCK",
             "default_toolchains()",
             "default_toolchains(runtime_dependency_handling = None)",
         )
-
-        def paths():
-            exe = self.output("//app:app")
-            return subprocess.check_output(["readelf", "-d", exe], text=True)
-
-        self.assertNotIn("$ORIGIN", paths())
+        for target in targets:
+            self.assertNotIn("$ORIGIN", paths(target))
         self.replace(
             "app/BUCK",
             'name = "app"',
             'name = "app", runtime_dependency_handling = "symlink"',
         )
-        self.assertIn("$ORIGIN", paths())
+        self.assertIn("$ORIGIN", paths("//app:app"))
         self.buck2("run", "//app:app")
 
     def test_inline_link_flags(self):
         self.write(
             "subject/BUCK",
             """
-            load("@rules_cpp//:defs.bzl", "cpp_module")
-            cpp_module(
-                name="subject", inline_tests=True, preferred_linkage="shared",
+            load("//buck/testing:defs.bzl", "tested_cpp_module")
+            tested_cpp_module(
+                name="subject", srcs=["subject.cppm"], preferred_linkage="shared",
                 target_compatible_with=["root//buck/config:compilation_mode[dbg]"],
                 local_linker_flags=["-Wl,--defsym=library_only=1"],
                 linker_flags=["-Wl,--defsym=common_flag=1"],
                 post_linker_flags=["-Wl,--defsym=common_post=1"],
-                exported_post_linker_flags=["-Wl,--defsym=exported_flag=1"],
                 test_kwargs={
                     "linker_flags": ["-Wl,--defsym=test_flag=1"],
-                    "post_linker_flags": ["-Wl,--defsym=test_post=1"],
                     "binary_linker_flags": ["-Wl,--defsym=test_binary=1"],
                 },
             )
@@ -445,10 +460,10 @@ extern "C" char *getenv(const char*);""",
                 ["nm", self.output(label)], text=True
             ).split()
             for flag in ("common_flag", "common_post"):
-                self.assertIn(flag, symbols)
+                self.assertEqual(flag in symbols, not runner)
             self.assertEqual("library_only" in symbols, not runner)
-            for flag in ("test_flag", "test_post", "test_binary", "exported_flag"):
-                self.assertEqual(flag in symbols, runner)
+            for flag in ("test_flag", "test_binary"):
+                self.assertEqual(flag in symbols, runner, flag)
         self.replace("subject/BUCK", "target_compatible_with", "compatible_with")
         self.buck2("targets", "//subject:subject", error="Use target_compatible_with")
 
@@ -466,9 +481,9 @@ extern "C" char *getenv(const char*);""",
         )
         self.replace(
             "math/BUCK",
-            "inline_tests = True,",
+            'name = "math",',
             # The executable's RUNPATH only applies to its direct dependencies.
-            'inline_tests = True, preferred_linkage = "shared", deps = ["//ops:ops"], '
+            'name = "math", preferred_linkage = "shared", deps = ["//ops:ops"], '
             'linker_flags = ["-Wl,-rpath,$ORIGIN"],',
         )
         self.buck2("run", "//app:app")

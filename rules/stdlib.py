@@ -6,6 +6,11 @@ import subprocess
 import sys
 from pathlib import Path
 
+MANIFEST_QUERY = {
+    "clang": "-print-library-module-manifest-path",
+    "gcc": "-print-file-name=libstdc++.modules.json",
+}
+
 
 def module_args(manifest, name, backend="clang"):
     data = json.loads(manifest.read_text())
@@ -30,12 +35,8 @@ def main(backend, name, compiler, *args):
     # Output paths and BMI mappings belong only to the compilation.
     split = args.index("--")
     driver = [compiler, *args[:split]]
-    lookup = {
-        "clang": "-print-library-module-manifest-path",
-        "gcc": "-print-file-name=libstdc++.modules.json",
-    }
     query = subprocess.run(
-        [*driver, lookup[backend]],
+        [*driver, MANIFEST_QUERY[backend]],
         check=True,
         text=True,
         stdout=subprocess.PIPE,

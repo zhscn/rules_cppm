@@ -1,8 +1,9 @@
-load("@rules_cpp//:defs.bzl", "cpp_module")
+load("//buck/testing:defs.bzl", "tested_cpp_module")
 
-cpp_module(
+tested_cpp_module(
     name = "net",
+    srcs = glob(["**/*.cppm", "**/*.cc"]),
+    headers = glob(["**/*.h", "**/*.hpp"]),
     deps = ["rules_cpp//:std", "//example/vendor:zlib"],
-    inline_tests = True,
     visibility = ["PUBLIC"],
 )

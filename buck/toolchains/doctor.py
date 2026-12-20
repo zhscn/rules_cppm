@@ -9,7 +9,7 @@ import subprocess
 import sys
 from pathlib import Path
 
-from stdlib import module_args
+from stdlib import MANIFEST_QUERY, module_args
 
 
 def probe(command):
@@ -48,12 +48,7 @@ def mapper(command):
 
 
 def manifest(command, backend):
-    query = (
-        "-print-file-name=libstdc++.modules.json"
-        if backend == "gcc"
-        else "-print-library-module-manifest-path"
-    )
-    path = Path(probe([*command, query]))
+    path = Path(probe([*command, MANIFEST_QUERY[backend]]))
     for name in ("std", "std.compat"):
         module_args(path, name, backend)
     return str(path)

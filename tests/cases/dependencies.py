@@ -36,7 +36,7 @@ class Dependencies:
             "app/BUCK",
             """
             load("@rules_cpp//:defs.bzl", "cpp_module_binary")
-            cpp_module_binary(name="app", deps=["//vendor/lib:lib"])
+            cpp_module_binary(name="app", srcs=["main.cc"], deps=["//vendor/lib:lib"])
             """,
         )
         self.write("app/main.cc", "#include <value.h>\nint main(){return value();}")
@@ -143,7 +143,7 @@ class Dependencies:
         )
         self.write(
             "app/BUCK",
-            'load("@rules_cpp//:defs.bzl","cpp_module_binary")\ncpp_module_binary(name="app",deps=["api//:api"])',
+            'load("@rules_cpp//:defs.bzl","cpp_module_binary")\ncpp_module_binary(name="app", srcs=["main.cc"],deps=["api//:api"])',
         )
         self.write("app/main.cc", "import api;\nint main(){return value();}")
         self.assert_program("//app:app", 42)
@@ -158,9 +158,6 @@ class Dependencies:
         self.replace("app/BUCK", "//math:math", "calc//math:math")
         self.buck2("run", "//app:app", *RELEASE)
         self.buck2("test", "calc//math:math", "-m", "debug")
-        graph = self.read("//app:app[module-sources]")["graph"]
-        self.assertEqual(set(graph), {"root//app:app", "calc//math:math"})
-
         self.write(
             ".buckconfig", config.replace("[cells]", "[cells]\ncalc = vendor/calc")
         )
@@ -174,7 +171,7 @@ class Dependencies:
             "fmt/BUCK",
             """
             load("@rules_cpp//:defs.bzl", "cpp_module")
-            cpp_module(name="fmt", preferred_linkage="static", visibility=["PUBLIC"])
+            cpp_module(name="fmt", srcs=glob(["*.cppm","*.cc"]), preferred_linkage="static", visibility=["PUBLIC"])
             """,
         )
         self.write(
@@ -199,7 +196,7 @@ class Dependencies:
                 "lib/BUCK",
                 f"""
                 load("@rules_cpp//:defs.bzl", "cpp_module")
-                cpp_module(name="{name}", deps=["{dep}//fmt:fmt"], visibility=["PUBLIC"])
+                cpp_module(name="{name}", srcs=["{name}.cppm"], deps=["{dep}//fmt:fmt"], visibility=["PUBLIC"])
                 """,
             )
             self.write(

@@ -70,6 +70,7 @@ load("@rules_cpp//:defs.bzl", "cpp_module_binary")
 
 cpp_module_binary(
     name = "app",
+    srcs = ["main.cc"],
     deps = ["//math:math"],
     link_style = "shared",
 )
@@ -148,12 +149,13 @@ any library symbol.
 ## Linux shared libraries
 
 Build `//math:math[shared]` to inspect the library. Use `./buck2 run //app:app`
-to launch with the runtime files selected by Prelude. The starter sets
-`runtime_dependency_handling = "symlink"` in `default_toolchains` so
-the application and inline test runners can locate their shared libraries.
-The `cpp_module_binary` attribute takes precedence over the setting on
-`module_toolchain`. Omit the module toolchain setting, or pass `None` in
-`default_toolchains`, to use the Prelude C++ toolchain's policy.
+to launch with the runtime files selected by Prelude. The Clang and GCC templates
+set `runtime_dependency_handling = "symlink"` on the Prelude C++ toolchain.
+This gives `cxx_binary`, `cpp_module_binary` and `cxx_test` the same default.
+Pass `None` to `default_toolchains` or `gcc_toolchains` to keep the base
+toolchain policy. A target can override the setting with its own
+`runtime_dependency_handling` attribute. For inline tests, set it in
+`test_kwargs`.
 
 For deployment, inspect
 `readelf -d` on the executable and each shared library. Preserve the
@@ -227,9 +229,7 @@ interface on the header library.
 Clang diagnoses incompatible BMIs as it reads them. For a dependency
 used only at link time, check its actual build settings and exercise
 calls across the library boundary. Supply a real PIC archive in `static_pic_lib`
-if a prebuilt library can enter a shared link. The optional
-[CMake audit](recipes.md#audit-compiler-and-linker-options) can detect
-many mismatches in a configured external build.
+if a prebuilt library can enter a shared link.
 
 ## GNU BFD and indirect shared libraries
 

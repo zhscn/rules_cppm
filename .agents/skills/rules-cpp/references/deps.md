@@ -112,42 +112,25 @@ genrule(
 
 用 `./buck2 build //vendor/fmt:source --show-output` 检查源码树。固定目标和配置，修改补丁后重新构建应用，再用 `./buck2 log what-ran --skip-cache-hits` 确认补丁和受影响的编译动作重新执行，下载和解压未重复执行。
 
-## 可选的 Bash 和 CMake 构建
+## 预编译 SDK 和系统库
 
-需要运行上游构建系统时，用 `python3 new.py --with-recipes ../demo` 创建工程。已有模板工程可以复制 `buck/recipes/` 并在 `buck/toolchains/BUCK` 中注册 `toolchains//:recipes`。按项目的根 cell 名调整 `root`，保留已有工具链参数。
-
-```python
-load("@root//buck/recipes:toolchain.bzl", "recipe_toolchain")
-load(":defs.bzl", "default_toolchains")
-
-default_toolchains(recipe_toolchain = recipe_toolchain)
-```
-
-让配方声明安装树里的产物，交给 Prelude 消费。
+如果依赖有自己的构建流程，由项目准备与目标配置匹配的 SDK。把头文件和库放在同一个包中，例如在 `vendor/codec/BUCK` 中声明：
 
 ```python
-load("//buck/recipes:defs.bzl", "cmake_package")
-
-cmake_package(
-    name = "build",
-    src = ":source",
-    sub_targets = ["include", "lib/libcodec.a"],
-    options = {"BUILD_SHARED_LIBS": "OFF"},
-)
-
 prebuilt_cxx_library(
     name = "codec",
     preferred_linkage = "static",
-    static_lib = ":build[lib/libcodec.a]",
-    header_dirs = [":build[include]"],
+    static_lib = "lib/libcodec.a",
+    header_dirs = ["include"],
+    visibility = ["PUBLIC"],
 )
 ```
 
-- 对于 Bash 脚本，加载 `cpp_recipe` 并指定 `script`、`src` 和 `sub_targets`。按 `CC`、`CXX`、`CFLAGS`、`CXXFLAGS`、`LDFLAGS` 构建，把安装文件放到 `CMK_PREFIX`。脚本负责正确传参。
-- `needs` 为配方提供构建时依赖。编译或链接还需要的库应在对应的 Prelude 目标声明。检查实际编译命令中的运行时、PIC、宏与 ABI 选项。CMake 项目可开启 `audit = True`，查看 `[audit]`。
-- 如果安装树提供模块接口源码，通过 `sub_targets` 选取，再用 `cpp_module` 编译。确认库中没有重复的接口对象。
+- 有多个构建变体时用 `select()` 选择匹配的产物。核对架构、标准库和 ABI 宏。参与共享链接的静态库要提供用 PIC 构建的 `static_pic_lib`。
+- 项目通过 `genrule` 生成 SDK 时，用 `outs` 分别声明头文件目录和库文件，再引用对应子目标。
+- SDK 提供模块接口源码时，用 `cpp_module` 在消费方配置下编译，确认库中没有重复的接口对象。
 - 系统库可用 `cxx_library(name = "zlib", exported_linker_flags = ["-lz"])`。
 
 ## 链接
 
-可执行目标用 `link_style` 选择 `static`、`static_pic` 或 `shared`。库用 `preferred_linkage` 限制可选形式。通过 `[static]`、`[static-pic]`、`[shared]` 查看相应产物。每个配置中模块库固定以 PIC 编译，普通库的对象选择由 Prelude 处理。项目模板在 `default_toolchains` 中选用 `runtime_dependency_handling = "symlink"`，应用和内联测试共用。单个 `cpp_module_binary` 可以覆盖，已有工程省略模块工具链的这一设置时沿用 Prelude C++ 工具链策略。检查共享库部署时用 `readelf -d` 查看每个文件的依赖和运行时搜索路径。可执行程序的 RUNPATH 只覆盖直接依赖。共享库还要加载同目录下的其他库时，可在该共享库上设置 `linker_flags = ["-Wl,-rpath,$ORIGIN"]`。
+可执行目标用 `link_style` 选择 `static`、`static_pic` 或 `shared`。库用 `preferred_linkage` 限制可选形式。通过 `[static]`、`[static-pic]`、`[shared]` 查看相应产物。每个配置中模块库固定以 PIC 编译，普通库的对象选择由 Prelude 处理。Clang 和 GCC 模板在 Prelude C++ 工具链上设置 `runtime_dependency_handling = "symlink"`，供 `cxx_binary`、`cpp_module_binary` 和 `cxx_test` 共用。单个目标可以覆盖。注册项目工具链时传 `None` 可沿用基础工具链的设置。检查共享库部署时用 `readelf -d` 查看每个文件的依赖和运行时搜索路径。可执行程序的 RUNPATH 只覆盖直接依赖。共享库还要加载同目录下的其他库时，可在该共享库上设置 `linker_flags = ["-Wl,-rpath,$ORIGIN"]`。

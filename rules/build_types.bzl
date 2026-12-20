@@ -20,5 +20,4 @@ BuildInputs = record(
     command = field(cmd_args),
     editor = field(cmd_args),
     tracking = field(HeadersDepFiles),
-    root = field(cmd_args),
 )

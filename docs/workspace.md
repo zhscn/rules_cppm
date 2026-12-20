@@ -12,8 +12,8 @@ check the reported directory before changing any labels.
 | [PACKAGE](../PACKAGE) | Default modifiers and project presets |
 | [buck/config/](../buck/config/) | Project constraints, modifier aliases and configuration constructor |
 | [buck/toolchains/](../buck/toolchains/) | Project compiler, runtime and mapping from constraints to flags |
-| [buck/rules_cpp/](../buck/rules_cpp/) | Named module rules and build tools |
-| [buck/recipes/](../buck/recipes/) | Optional CMake and Bash package, copied by `new.py --with-recipes` |
+| [buck/testing/](../buck/testing/) | Optional project macro, registration header and runner for inline tests |
+| [buck/rules_cpp/](../rules/) | Named module rules and build tools |
 | [buck/gcc_modules/](../buck/gcc_modules/) | [GCC toolchain preset](extensions.md#gcc-backend), selected by `new.py --with-gcc` |
 | `math/BUCK` and `app/BUCK` | Targets, sources, dependencies and visibility |
 | `.buckconfig.local` | Local installation paths, ignored by Git |
@@ -31,15 +31,11 @@ Run `./buck2 --version` once online to populate the DotSlash cache.
 
 The sample toolchain uses `/usr/bin/clang++` by default. To use another LLVM
 installation, set its absolute prefix in the consuming workspace's ignored
-`.buckconfig.local`. For the [optional CMake recipe](recipes.md#enable-recipes),
-install CMake 4.5 or later and Ninja. Set absolute paths here when they
-are outside the action search path. Only include settings you want to override.
+`.buckconfig.local`.
 
 ```ini
 [rules_cpp]
 llvm_prefix = /opt/llvm
-cmake = /opt/cmake/bin/cmake
-ninja = /usr/bin/ninja
 ```
 
 The starter includes `.clang-format` and `.clang-tidy` at the project root.
@@ -106,8 +102,7 @@ default_toolchains(distribution = ":llvm")
 Any target with one default output directory containing a relocatable LLVM
 installation works. For an archive with an enclosing directory, set
 `strip_prefix` on `http_archive`. The distribution must run on the execution
-platform. Keep existing arguments such as `recipe_toolchain` on the same
-registration. Choose either `prefix` or `distribution`. An explicit
+platform. Choose either `prefix` or `distribution`. An explicit
 distribution ignores `[rules_cpp] llvm_prefix`.
 
 Buck2 fetches the archive on demand and verifies its digest. The driver
@@ -125,7 +120,7 @@ driver name (for example, `clang++`).
 
 ## Add the rules to an existing workspace
 
-Copy [buck/rules_cpp/](../buck/rules_cpp/) into the workspace. Register
+Copy [rules/](../rules/) to `buck/rules_cpp/` in the workspace. Register
 its cell and the toolchain cell in `.buckconfig`. Keep the bundled
 Prelude aliases and include both cells in the platform detector as in
 [the starter](../.buckconfig).
@@ -147,15 +142,16 @@ and depfile processor. Use the same LLVM prefix as the C++ compiler.
 ```python
 load("@rules_cpp//:toolchain.bzl", "module_toolchain")
 
-module_toolchain(name = "modules", prefix = "/opt/llvm")
+module_toolchain(name = "modules", prefix = "/opt/llvm", visibility = ["PUBLIC"])
 ```
 
 If the existing C++ toolchain consumes a directory artifact, pass the
 same label as `distribution` in place of `prefix`. The scanner and any [optional developer tools](tools.md#optional-developer-tools)
 then use the LLVM installation from that directory.
 
-This is enough to use the [module rules](modules.md#choosing-a-target)
-with the project's own platforms and configuration constructor.
+The depfile processor and standard library modules also require
+[`toolchains//:python_bootstrap`](#python-bootstrap). Reuse the existing
+registration or add it to the same toolchain cell.
 For ordinary `cxx_test` and module inline tests, register the two Prelude
 test toolchains if the workspace does not already supply them. The Clang
 and GCC templates do this in [common.bzl](../buck/toolchains/common.bzl).
@@ -168,19 +164,16 @@ noop_test_toolchain(name = "test", visibility = ["PUBLIC"])
 remote_test_execution_toolchain(name = "remote_test_execution", visibility = ["PUBLIC"])
 ```
 
-The `module_toolchain` declaration above makes inline tests available
-on every platform. To limit them to a configuration, pass a list of
-project constraint values such as `test_constraints = [":stage[edit]"]`
-when registering the toolchain. Buck2 resolves the module's `tests`
-attribute before analysis can read toolchain providers. The macro
-therefore publishes the condition as `toolchains//:modules_tests`,
-which also controls the runner's compatibility.
+To use the [inline testing convention](modules.md#inline-tests), copy
+[buck/testing/](../buck/testing/) into the project and set `_ENABLED` in
+`defs.bzl` to a project constraint value. Buck2 uses that condition for
+both test discovery and the compile flags that register cases. Projects
+with their own test framework can pass `tests` directly to `cpp_module`.
 
 ### Use the starter's build policy
 
 Copy `buck/config/`, `buck/toolchains/` and the root `PACKAGE` from a project
-created by `new.py`. Choose [recipes](recipes.md#enable-recipes) when
-creating that project if it needs external build scripts. The starter's toolchain BUCK
+created by `new.py`. The starter's toolchain BUCK
 file loads the local [registration macro](../buck/toolchains/defs.bzl).
 
 ```python
@@ -203,6 +196,26 @@ workspace root. The library's `@rules_cpp` loads and toolchain
 dependencies use the cells selected there. Keep the consumer's rule API
 compatible with all library BUCK files.
 
+## Python bootstrap
+
+The module rules, standard library build, doctor and cmk
+checks use Prelude's `toolchains//:python_bootstrap`. The Linux starter
+uses `python3` on the execution platform's `PATH`. To select a specific
+installation, edit the existing registration in `buck/toolchains/common.bzl`.
+
+```python
+system_python_bootstrap_toolchain(
+    name = "python_bootstrap",
+    interpreter = "/opt/python/bin/python3",
+    visibility = ["PUBLIC"],
+)
+```
+
+For a Buck2-managed interpreter, use Prelude's `python_bootstrap_toolchain`
+with an `interpreter` target providing `RunInfo`. Its arguments and artifacts
+travel with the command. Project creation runs before Buck2 loads the toolchain, so
+`new.py` still needs Python on the initiating machine.
+
 ## Check a configured toolchain
 
 ```sh
@@ -212,7 +225,10 @@ compatible with all library BUCK files.
 
 The [starter diagnostic](../buck/toolchains/doctor.bzl) reads the launcher
 pin and reports the selected compiler, scanner, archiver and Python
-interpreter on every run. It shows the linker selected by the driver
+interpreter on every run. Clang uses `clang-scan-deps`. GCC scans with
+the compiler itself and reports its mapper separately. The `mode` field
+shows `dbg`, `opt` or `fastbuild` in both templates.
+The diagnostic shows the linker selected by the driver
 with `-###`, the configuration, target, explicit sysroot (an empty value
 selects driver defaults), module manifest and driver arguments.
 Pass the desired modifiers directly, for example
@@ -228,15 +244,15 @@ build with a library missing its module sources.
 
 Commit the launcher, configuration, root `PACKAGE`, rule cell and toolchain
 registration with the project. To update the rules, replace `buck/rules_cpp/`
-with the complete directory from the desired version. Compare the launcher
+with [rules/](../rules/) from the desired version. Compare the launcher
 and toolchain interface with that checkout. Keep the project's `PACKAGE`,
-`buck/config/` and `buck/toolchains/` settings. Update any installed
-extensions (`buck/recipes/` and `buck/gcc_modules/`) from the same checkout.
-If using the template toolchains, keep [common.bzl](../buck/toolchains/common.bzl)
-in the toolchain package and check the [test registrations](#use-an-existing-clang-toolchain).
-Compare the extension registrations in `buck/toolchains/BUCK` with the
-[recipe](recipes.md#enable-recipes) and [GCC](extensions.md#gcc-backend)
-examples. Run the project's builds and tests.
+`buck/config/`, `buck/testing/` and `buck/toolchains/` settings. If you use GCC, update `buck/gcc_modules/`
+from the same checkout and check its [registration](extensions.md#gcc-backend).
+When updating the starter toolchains, review `defs.bzl` and
+[common.bzl](../buck/toolchains/common.bzl) together. Update `doctor.bzl`
+and `doctor.py` with the rule cell because they share its scanner and
+standard library discovery code. Check the [test registrations](#use-an-existing-clang-toolchain).
+Run the project's builds and tests.
 
 When changing the [Buck2 release](https://github.com/meta/buck2/releases),
 update the archive size, SHA-256 and URL in the launcher together. Check
@@ -262,7 +278,7 @@ The sample registers the bundled local execution platform. A generator
 referenced by `$(exe :generator)` runs in that configuration. The generated
 C++ sources follow the consuming configuration. Set `target_triple` and
 `sysroot` together in `default_toolchains` when selecting a target for the
-scanner, compiler, linker and recipes. Choose a compiler with the
+scanner, compiler and linker. Choose a compiler with the
 corresponding backend and a compatible runtime.
 
 Buck2 schedules module scans (`cpp_scan`), translation unit compilation
@@ -288,7 +304,7 @@ default_toolchains(
 ```
 
 Use `./buck2 log what-ran --format json` after a build to check where
-each action ran. Recipes and editor preparation still run locally.
+each action ran.
 
 ### Cache local builds
 

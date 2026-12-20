@@ -10,7 +10,6 @@ from cases.interop import Interop
 from cases.linking import Linking
 from cases.modules import Modules
 from cases.outputs import Outputs
-from cases.recipes import Recipes
 from workspace import Workspace
 
 
@@ -23,7 +22,6 @@ class Project(
     Interop,
     Linking,
     Modules,
-    Recipes,
     Workspace,
 ):
     """Each case builds an isolated consumer of the rule cell."""

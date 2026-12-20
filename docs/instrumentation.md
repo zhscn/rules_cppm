@@ -60,8 +60,10 @@ and `-fcoverage-mapping` to compilation.
 
 The GCC template enables `--coverage` on compilation and linking.
 Buck2 tracks the compiler's `.gcno` notes alongside module objects.
-A module library's `[gcno]` lists its own notes. An executable or inline
-runner lists the notes from the linked graph, including native dependencies.
+A module library's `[gcno]` lists its own notes. A `cpp_module_binary`
+lists notes from the linked graph, including native dependencies. For
+inline tests, collect notes from the module under test. The Prelude
+`cxx_test` does not supply the module rules' manifest.
 Building this subtarget also materializes the files in its list.
 
 Test execution writes `.gcda` counters. Use `GCOV_PREFIX` to collect
@@ -73,7 +75,7 @@ object variants.
 ```bash
 counts=$(mktemp -d)
 ./buck2 test //math:math -m debug -m coverage -- --env "GCOV_PREFIX=$counts"
-notes=$(./buck2 build '//math:math-test[gcno]' -m debug -m coverage --show-full-simple-output)
+notes=$(./buck2 build '//math:math[gcno]' -m debug -m coverage --show-full-simple-output)
 mapfile -t files < "$notes"
 for note in "${files[@]}"; do
     staged="$counts/$PWD/$note"

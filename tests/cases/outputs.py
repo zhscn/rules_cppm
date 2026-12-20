@@ -1,10 +1,10 @@
-import subprocess
+import shlex
 
 from workspace import RELEASE
 
 
 class Outputs:
-    def test_prepare(self):
+    def test_module_flags(self):
         self.write(
             "client/BUCK",
             """
@@ -20,10 +20,9 @@ class Outputs:
         )
         self.write("client/unused.cc", "int unused() {return invalid;}")
         for name, flags in [("app", ()), ("other", RELEASE)]:
-            db = self.read(f"//client:{name}[prepare][generated.cc]", *flags)
-            self.assertEqual(len(db), 1)
-            args = db[0]["arguments"]
-            self.assertEqual("-DOTHER" in args, name == "other")
+            rsp = self.output(f"//client:{name}[flags][generated.cc]", *flags)
+            mapping = next(a for a in shlex.split(rsp.read_text()) if a.startswith("-fmodule-file=core="))
+            self.assertTrue((self.work / mapping.split("=", 2)[2]).is_file())
             self.assertFalse(
                 any(
                     a.startswith(
@@ -35,16 +34,11 @@ class Outputs:
                     for a in self.actions()
                 )
             )
-            subprocess.run(
-                [a for a in args if a != "-c"] + ["-fsyntax-only"],
-                cwd=self.work,
-                check=True,
-            )
 
     def test_unit_outputs(self):
         self.write(
             "client/BUCK",
-            'load("@rules_cpp//:defs.bzl", "cpp_module")\ncpp_module(name="app",module="core")',
+            'load("@rules_cpp//:defs.bzl", "cpp_module")\ncpp_module(name="app",module="core",srcs=glob(["**/*.cppm","*.cc"]))',
         )
         self.write("client/src/core.cppm", "export module core;\nexport import :part;")
         self.write(

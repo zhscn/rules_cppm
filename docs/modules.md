@@ -35,10 +35,12 @@ cpp_module_binary(
 )
 ```
 
-In separate packages, omit `srcs` to discover C++ units with the
-[recognized extensions](../buck/rules_cpp/defs.bzl) under each package.
-A nested BUCK file starts a new package. Use explicit lists for multiple
-targets in a package. Give every unit a unique package-relative path.
+Both rules require `srcs`. Give each unit a unique package-relative path.
+When a package contains one module, the starter uses
+`srcs = glob(["**/*.cppm", "**/*.cc"])` to include new partitions.
+Adjust the patterns for other extensions such as `.cpp` and `.ixx`.
+A nested BUCK file starts a new package. Use explicit lists when targets
+share a directory and use target labels for generated files.
 
 ## Module visibility and dependency forwarding
 
@@ -77,7 +79,7 @@ that imports `std` privately brings its required BMI and link inputs along.
 ## Imports and BMI generation
 
 A binary module interface (BMI) lets the compiler load the declarations a module
-exports. The [module planner](../buck/rules_cpp/graph.bzl) uses the P1689 `provides` and
+exports. The [module planner](../rules/graph.bzl) uses the P1689 `provides` and
 `requires` entries from `clang-scan-deps` or GCC to choose compiler actions. The
 extension does not determine whether a file produces a BMI.
 
@@ -94,8 +96,12 @@ The [GCC backend](extensions.md#gcc-backend) writes a `.gcm` for every partition
 An explicit import must resolve locally, through a dependency's published
 names, including the declared standard library targets. The compiler also receives the
 transitive BMI files needed to read those interfaces. The planner checks provider names,
-missing primary interfaces, duplicate providers, missing imports, cycles, and
-interfaces importing implementation partitions. Re-export interface partitions
+missing primary interfaces, duplicate providers, missing imports and cycles.
+
+Importing an implementation partition from an interface can leave
+declarations unreachable to consumers. The planner supplies the requested
+BMI and the compiler diagnoses language errors. Use `cmk modules check`
+to flag the import even when the compiler accepts it. Re-export interface partitions
 from the primary interface, directly or through another interface partition.
 The scanner's dependency edges do not distinguish `export import` from `import`.
 
@@ -115,10 +121,25 @@ can also follow `export import` through interface partitions.
 
 ## Inline tests
 
-Enable `inline_tests = True` on a `cpp_module` and place each test beside
-the private functions it exercises. In the [checksum implementation](../example/net/checksum.cc),
-the test uses `update` directly. Adding another test to that translation
-unit requires no additional import.
+Use `cpp_module(tests = [":check"], ...)` to associate an existing test
+with a module. Buck2 follows this attribute when you run `buck2 test`.
+Prelude compiles the sources of a `cxx_test` as ordinary C++. A test TU
+that imports a named module needs a module-aware compile step.
+
+For a private function, the [starter macro](../buck/testing/defs.bzl)
+keeps the test in the same translation unit. The [checksum implementation](../example/net/checksum.cc)
+can call `update` directly without exposing it or importing the partition.
+
+```python
+load("//buck/testing:defs.bzl", "tested_cpp_module")
+
+tested_cpp_module(
+    name = "math",
+    srcs = ["math.cppm"],
+    labels = ["fast"],
+    test_kwargs = {"env": {"MATH_MODE": "strict"}},
+)
+```
 
 ```cpp
 #ifdef CPP_TEST
@@ -128,60 +149,34 @@ CPP_TEST_CASE("update accepts an empty buffer") {
 #endif
 ```
 
-The [test macros](../buck/rules_cpp/test/test.h) register function pointers in a separate
-ELF section for each module. The test executable links the module's objects
-with a [runner](../buck/rules_cpp/test/main.cc) that visits just that section. Include at
-least one case in an enabled module. The application link uses section garbage
-collection to discard unused cases. Disabling tests leaves `CPP_TEST`
-undefined and omits the runner.
+The starter enables tests in `debug` and disables them in `release`.
+When enabled, the macro adds a [macro-only header](../buck/testing/test.h)
+and defines `CPP_TEST` for the module. Each case puts a function pointer
+in the module's ELF section. Include at least one case per tested module.
+When disabled, the module compiles without the test definitions and Buck2
+skips the test targets.
 
-In the starter, `debug` enables tests and `release` disables them.
-The [project toolchain](workspace.md#use-an-existing-clang-toolchain)
-chooses the constraint values that enable tests. Buck2 discovers the
-`<name>-test` executable through the module's
-`tests` attribute in enabled configurations. The test target receives
-the module's `modifiers` because Buck2 configures the test executable
-as a root. Command-line modifiers can override those settings. Pass
-the same `-m` arguments to build and test the same variant.
+A linker normally skips archive members that supply no requested symbols.
+That can silently drop every test in a private partition. The macro wraps
+`[static-pic]` in a test-only `prebuilt_cxx_library` with `link_whole = True`.
+A Prelude `cxx_test` links this archive and the module's dependencies.
+Only the test link forces archive extraction. Even for a shared library,
+the test exercises the compiled objects, so run a separate consumer to
+verify the shared library's exported symbols and runtime search paths.
 
-The runner inherits the module's `labels`. For example, add
-`labels = ["fast"]` to `cpp_module` and use `./buck2 test //math:math --include fast`
-to select its tests. Buck2 filters the runner as a whole.
+Use the same modifiers for build and test to reuse module objects.
+The test target inherits the module's modifiers, labels, resources,
+link style and compatibility constraints. Use `test_kwargs` for Prelude
+test attributes such as `env`, `remote_execution` and
+`supports_test_execution_caching`. Supply extra libraries with `deps`
+and test link options with `linker_flags` or `binary_linker_flags` there.
+The test link is independent of flags on the module library.
 
-Use `target_compatible_with` on both module rules. All listed constraints
-must match. The runner also requires the toolchain's inline test condition.
-
-The runner uses Prelude's `cxx_test` attributes and links the subject's
-objects directly. It shares the module's compatibility constraints,
-resources, `flags`, link settings and upload policy. It runs from the
-project root so tests in external Git cells also have a working directory.
-Pass test settings separately from compilation settings.
-
-```python
-cpp_module(
-    name = "math",
-    inline_tests = True,
-    test_kwargs = {
-        "env": {"MATH_MODE": "strict"},
-        "contacts": ["numerics"],
-        "remote_execution": "disabled",
-    },
-)
-```
-
-The runner links the module's object files directly. A symbol supplied by
-the shared library's `local_linker_flags` can therefore be missing from the
-test executable. Set `test_kwargs = {"linker_flags": ["-lm"]}` if only the
-test link needs that option. The runner appends test-specific `linker_flags`
-and `post_linker_flags` to the module's own and exported lists in each
-position. Use `binary_linker_flags` in `test_kwargs` for executable-only flags.
-
-`test_kwargs` also accepts `args`, `network_access`,
-`supports_test_execution_caching`, `test_rule_timeout_ms` and
-`run_test_separately`. Prelude resolves execution profiles through
-`toolchains//:remote_test_execution`. Timeout and scheduling metadata
-depend on the test executor. The built-in runner executes every registered
-case and ignores command-line arguments.
+The [runner](../buck/testing/main.cc) executes all registered cases in
+one process from the project root. Buck2 label filters such as
+`--include fast` select the entire target. Prelude reports the target as
+`gtest`. Executors that require GoogleTest enumeration need a compatible
+runner.
 
 The [starter](../README.md#start-a-project) supports these commands.
 
@@ -197,8 +192,8 @@ Check for a positive pass count. Buck2 can exit successfully with
 ## Header dependencies
 
 For private quoted includes relative to a unit, `headers` declares input
-files. By default the module rules discover headers under the package.
-An explicit list replaces discovery. A declared header makes the file
+files and defaults to `[]`. List private headers explicitly or use a pattern
+such as `headers = glob(["**/*.h", "**/*.hpp"])`. A declared header makes the file
 available to the action. Use a native header target for search paths.
 
 ```python
@@ -209,7 +204,7 @@ cxx_library(
     exported_preprocessor_flags = ["-DAPI_LEVEL=2"],
 )
 
-cpp_module(name = "codec", deps = [":config"])
+cpp_module(name = "codec", srcs = ["codec.cppm"], deps = [":config"])
 ```
 
 The scanner and compiler read the same Prelude preprocessor arguments.

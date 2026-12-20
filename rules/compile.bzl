@@ -10,7 +10,7 @@ load("@prelude//cxx:headers.bzl", "add_headers_dep_files", "cxx_get_regular_cxx_
 load("@prelude//cxx:preprocessor.bzl", "cxx_inherited_preprocessor_infos")
 load(":artifacts.bzl", "CppModule", "gcc_mapper", "import_inputs")
 load(":build_types.bzl", "BuildInputs")
-load(":toolchain.bzl", "module_cache_upload")
+load(":toolchain.bzl", "clang_scanner", "module_cache_upload")
 
 def module_inputs(ctx, tools, deps, forward):
     sources = {file.short_path: file for file in ctx.attrs.units}
@@ -48,7 +48,7 @@ def module_inputs(ctx, tools, deps, forward):
         tag = tracking.tag,
         dep_tracking_mode = tracking.dep_tracking_mode,
         mk_flags = tracking.mk_flags,
-        processor = cmd_args("/usr/bin/python3", "-B", tools.dep_tools.project("depfile.py"), hidden = tools.dep_tools),
+        processor = cmd_args(tools.dep_processor),
     )
     # Track membership as well as individual reads for __has_include.
     headers = ctx.attrs.unit_headers
@@ -59,8 +59,6 @@ def module_inputs(ctx, tools, deps, forward):
         local.add("-fmodules", "-Mno-modules")
     if owner:
         local.add("-fPIC")
-    if ctx.attrs.section:
-        local.add("-DCPP_TEST=1", ctx.attrs.section, "-include", ctx.attrs._test_header)
     spec = BuildInputs(
         allow_cache_upload = module_cache_upload(ctx, get_cxx_toolchain_info(ctx).cxx_compiler_info),
         label = str(ctx.label.raw_target()),
@@ -72,7 +70,6 @@ def module_inputs(ctx, tools, deps, forward):
         command = cmd_args(cc.base_compile_cmd, cc.argsfile.cmd_form, local),
         editor = cmd_args(cc.base_compile_cmd, cc.argsfile.args_without_file_prefix_args, local),
         tracking = tracking,
-        root = cmd_args(ctx.label.project_root, delimiter = ""),
     )
     return spec, cc, local
 
@@ -99,7 +96,7 @@ def scan_units(actions, spec):
                            cmd_args(scan.as_output(), format = "-fdeps-file={}"),
                            "-fdeps-target=" + path + ".o", src, "-o", "/dev/null")
         else:
-            cmd = cmd_args(spec.tc.scanner, "-format=p1689", "-o", scan.as_output(), "--",
+            cmd = cmd_args(clang_scanner(spec.tc), "-format=p1689", "-o", scan.as_output(), "--",
                            spec.command, "-x", "c++", "-c", src, "-o", path + ".o")
         _run(actions, spec, path, "cpp_scan", cmd)
         scans[path] = scan
@@ -124,7 +121,18 @@ def compile_unit(actions, spec, modules, path, unit, imported, outputs):
             if spec.tc.experimental_non_cascading and name not in unit.imports:
                 arg = spec.tracking.tag.tag_inputs(arg)
             extra.add(arg)
-    actions.write(outputs["flags/" + path], cmd_args(editor, quote = "shell"), allow_args = True)
+    # A response file contains paths as text. Bind the imported BMIs to its
+    # producer so Prelude can request a usable compilation database on a cold build.
+    flags = outputs["flags/" + path]
+    contents = cmd_args(editor, quote = "shell")
+    if inputs or spec.gcc:
+        rsp, _ = actions.write("args/" + path + ".rsp", contents, allow_args = True)
+        actions.run(
+            cmd_args("/bin/cp", rsp, flags, hidden = editor),
+            category = "cpp_module_flags", identifier = path, local_only = True,
+        )
+    else:
+        actions.write(flags, contents, allow_args = True)
     cmd = cmd_args(spec.command, extra, "-c", src, "-o", outputs["object/" + path])
     if emit:
         if spec.gcc:
@@ -141,9 +149,6 @@ def compile_unit(actions, spec, modules, path, unit, imported, outputs):
     if "gcno/" + path in outputs:
         cmd.add(cmd_args(hidden = outputs["gcno/" + path]))
     _run(actions, spec, path, "cpp_compile", cmd)
-    entry = {"file": src, "directory": spec.root, "arguments": cmd_args(spec.editor, editor, "-c", src)}
-    prepared = actions.write_json("editor/" + path + ".json", [entry], absolute = True, with_inputs = True)
-    actions.run(cmd_args("/bin/cp", prepared, outputs["prepare/" + path]), category = "cpp_prepare", identifier = path, local_only = True)
     reason = "no-provider"
     if unit.interface:
         reason = "interface"
@@ -157,4 +162,4 @@ def compile_unit(actions, spec, modules, path, unit, imported, outputs):
         "providers": {name: modules[name].owner for name in unit.imports},
         "reason": reason,
     }
-    return plan, entry["arguments"]
+    return plan, cmd_args(spec.editor, editor, "-c", src)

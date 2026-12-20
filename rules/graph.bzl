@@ -35,8 +35,6 @@ def resolve_units(scans, spec, available, owners):
         edges[path] = []
         for name in unit.imports:
             if name in local:
-                if unit.interface and not units[local[name]].interface:
-                    fail("{}: interface imports implementation partition {}".format(path, name))
                 edges[path].append(local[name])
             elif name not in available:
                 if name in owners:

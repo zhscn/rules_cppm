@@ -16,7 +16,7 @@ cmk check --json --deps -m release //app:app
 
 退出码 0 表示无诊断，1 表示有待处理的问题，2 表示参数、工具执行或读取报告失败。若任务允许直接修复，先运行 `cmk lint --fix --deps -m release //app:app`，随后对允许修改的包运行 `cmk fmt --fix //app:app`，核对 diff 并复查。注意 `--deps` 也会扩大可编辑文件范围。不要复用编辑前的字节偏移或手工改写生成文件。
 
-模块静态检查可用 `cmk modules check //app:app -m debug -m asan --strict-names`，按实际构建顺序传入 modifier。`--advisory` 提供依赖和可见性建议，`--json` 输出报告。省略目标时 cmk 会在 Buck2 工程中发现模块库和应用。混合工程请显式传入目标，目录参数会选择 CMake 布局检查。生成清单时可能执行生成源码的动作。
+模块静态检查可用 `cmk modules check //app:app -m debug -m asan --strict-names`，按实际构建顺序传入 modifier。`--advisory` 提供依赖和可见性建议，`--json` 输出报告。省略目标时 cmk 会在 Buck2 工程中发现模块库和应用。混合工程请显式传入目标，目录参数会选择 CMake 布局检查。cmk 通过 BXL 读取 `ModuleCompilationInfo.graph`，只请求源码。生成源文件可能触发对应的生成规则。
 
 ## BXL 与编辑器
 
@@ -27,7 +27,7 @@ cmk check --json --deps -m release //app:app
   --targets root//app:app --recursive true
 ```
 
-`cmk prepare --buck2` 按源文件路径查找唯一 owner。文件由多个目标共享或由规则生成时，给出目标和计划中的包内路径。命令输出单文件编译数据库的绝对路径。`cmk impact` 以 JSON 输出依赖图。
+`cmk prepare` 支持模块单元和普通 Prelude C++ 源文件。`cmk prepare --buck2` 按源文件路径查找唯一 owner。文件由多个目标共享或由规则生成时，给出目标和计划中的包内路径。命令输出单文件编译数据库的绝对路径。`cmk impact` 以 JSON 输出依赖图。
 
 ```sh
 cmk prepare --buck2 app/main.cc
@@ -56,21 +56,21 @@ cmk impact //app:app
 
 - Clang 用 `./buck2 build //app:app '//app:app[dwp]' -m debug -m split_dwarf --show-output`。模板选用 single 模式，完整调试信息留在对象中，Prelude 调用同一套 LLVM 的 `llvm-dwp` 打包。用 `[debuginfo]` 检查原始对象，独立共享库用 `[shared][dwp]`。保持普通依赖的 thin archive 默认值。优化构建加 `-m no_lto`，保持对象路径固定。GCC 模板不支持该模式。
 - Clang 覆盖率先创建空目录 `profiles=$(mktemp -d)`，再运行 `./buck2 test //math:math -m debug -m coverage -- --env "LLVM_PROFILE_FILE=$profiles/%m-%p.profraw"`。用 `llvm-profdata merge -sparse` 合并原始数据，向 `llvm-cov` 提供同配置的测试程序及每个插桩共享库的 `-object` 参数。缺少共享库会漏报对应源码。
-- GCC 用 `-m coverage` 启用 gcov。构建 `'//math:math-test[gcno]'` 可得到测试程序及依赖的编译记录路径清单，库本身的 `[gcno]` 只列本目标。用 `GCOV_PREFIX` 隔离计数，按目录匹配同一次构建的 `.gcno` 与测试产生的 `.gcda`，再运行 `gcov -t`。
+- GCC 用 `-m coverage` 启用 gcov。构建 `'//math:math[gcno]'` 获取被测模块的编译记录。需要依赖的记录时查看相应的 `cpp_module_binary` 的 `[gcno]`。用 `GCOV_PREFIX` 隔离计数，按目录匹配同一次构建的 `.gcno` 与测试产生的 `.gcda`，再运行 `gcov -t`。
 - 两个模板都支持 `-m no_coverage` 和 `-m no_split_dwarf`。缓存命中的测试可能没有新计数。检查实际执行情况，远程测试要另行收集运行数据。
 
 ## 开发 rules_cpp
 
-确认当前目录是规则开发仓库。公共入口为 `buck/rules_cpp/defs.bzl`，模板策略在 `buck/config/` 与 `buck/toolchains/`，模块工具链接口在 `buck/rules_cpp/toolchain.bzl`，规划、编译和链接分别查看 `graph.bzl`、`modules.bzl`、`compile.bzl` 和 `native.bzl`。修改 provider 时核对模块消费者、作用域和 Prelude 链接行为。
+确认当前目录是规则开发仓库。公共入口为 `rules/defs.bzl`，模板策略在 `buck/config/`、`buck/toolchains/` 和 `buck/testing/`，模块工具链接口在 `rules/toolchain.bzl`，规划、编译和链接分别查看 `graph.bzl`、`modules.bzl`、`compile.bzl` 和 `native.bzl`。修改 provider 时核对模块消费者、作用域和 Prelude 链接行为。
 
-`tests/integration.py` 会创建独立消费工程。设置 `LLVM_PREFIX` 为完整 LLVM 的安装前缀，并让 PATH 包含 DotSlash、CMake 和 Ninja。按修改范围先选专项测试。修改模板时实际创建并构建一个新工程。
+`tests/integration.py` 会创建独立消费工程。设置 `LLVM_PREFIX` 为完整 LLVM 的安装前缀，并让 PATH 包含 DotSlash 和 rustc。按修改范围先选专项测试。修改模板时实际创建并构建一个新工程。
 
 ```sh
 export BUCK2="$PWD/buck2"
 python3 tests/integration.py Project.test_starter Project.test_project_config Project.test_independent_toolchain
 python3 tests/integration.py Project.test_source_cell_starter Project.test_source_cell_diamond
 python3 tests/integration.py Project.test_vendor_sources Project.test_patched_module
-python3 tests/integration.py Project.test_prelude_git_fetch Project.test_local_archive Project.test_archive_recipe
+python3 tests/integration.py Project.test_prelude_git_fetch Project.test_local_archive
 python3 tests/integration.py Project.test_package_entry_points Project.test_module_link_modes
 python3 tests/integration.py Project.test_reexported_module_link Project.test_shared_inline_link
 python3 tests/integration.py Project.test_inline_test_modifiers Project.test_optional_public_header
@@ -79,4 +79,4 @@ python3 -m unittest discover -s tests
 python3 tests/ci.py
 ```
 
-核对当前仓库的 `.github/workflows/compat.yml` 和 `tests/ci.py`。本地矩阵不包含 RocksDB 源码构建和 GCC 16 专项。用 `RULES_CPP_GCC=1 BUCK2="$PWD/buck2" python3 tests/integration.py -k test_gcc` 单独验证 GCC。没有对应环境时分别说明未验证的部分。
+核对当前仓库的 `.github/workflows/compat.yml` 和 `tests/ci.py`。本地矩阵不包含 GCC 16 专项。用 `RULES_CPP_GCC=1 BUCK2="$PWD/buck2" python3 tests/integration.py -k test_gcc` 单独验证 GCC。没有对应环境时分别说明未验证的部分。

@@ -12,20 +12,20 @@ to identify which layer owns the behavior and how to test it.
 
 | Area | Entry points |
 | --- | --- |
-| Project creation and public API | [Starter](../new.py), [target definitions](../buck/rules_cpp/defs.bzl) |
-| Compile requirements and published outputs | [outputs](../buck/rules_cpp/outputs.bzl), [providers](../buck/rules_cpp/providers.bzl), [Prelude interop](../buck/rules_cpp/native.bzl) |
-| Configuration and compiler arguments | [Aliases](../buck/config/defs.bzl), [toolchain](../buck/toolchains/defs.bzl), [module tools](../buck/rules_cpp/toolchain.bzl) |
-| Modules and links | [Scanning and compilation](../buck/rules_cpp/compile.bzl), [graph](../buck/rules_cpp/graph.bzl), [planning](../buck/rules_cpp/modules.bzl), [standard modules](../buck/rules_cpp/stdlib.bzl) |
-| Dependencies | [Prelude source examples](dependencies.md), [SDKs](../buck/recipes/sdk.bzl) |
-| Optional recipes | [Rules](../buck/recipes/defs.bzl), [Toolchain settings](../buck/recipes/toolchain.bzl), [Bash environment](../buck/recipes/recipe.py), [CMake install script](../buck/recipes/install.sh) |
-| GCC backend | [Toolchain](../buck/gcc_modules/defs.bzl), [Mapper](../buck/rules_cpp/artifacts.bzl), [Standard library](../buck/rules_cpp/stdlib.py) |
+| Project creation and public API | [Starter](../new.py), [target definitions](../rules/defs.bzl) |
+| Compile requirements and published outputs | [outputs](../rules/outputs.bzl), [providers](../rules/providers.bzl), [Prelude interop](../rules/native.bzl) |
+| Configuration and compiler arguments | [Aliases](../buck/config/defs.bzl), [toolchain](../buck/toolchains/defs.bzl), [module tools](../rules/toolchain.bzl) |
+| Modules and links | [Scanning and compilation](../rules/compile.bzl), [graph](../rules/graph.bzl), [planning](../rules/modules.bzl), [standard modules](../rules/stdlib.bzl) |
+| Inline tests | [Project macro](../buck/testing/defs.bzl), [registration](../buck/testing/test.h), [runner](../buck/testing/main.cc) |
+| Dependencies | [Prelude source examples and prebuilt SDKs](dependencies.md) |
+| GCC backend | [Toolchain](../buck/gcc_modules/defs.bzl), [Mapper](../rules/artifacts.bzl), [Standard library](../rules/stdlib.py) |
 
 ## Run the test suite
 
 Use the [Linux workflow](../.github/workflows/compat.yml) for the tool versions
 and installation layout. In addition to the [workspace tools](workspace.md#set-up-local-tools),
 install a stable Rust toolchain, the system libstdc++ and zlib
-development packages, CMake, Ninja, Git, tar and GNU patch. Put DotSlash, CMake, Ninja
+development packages, Git, tar and GNU patch. Put DotSlash
 and `rustc` on `PATH`. Replace `/opt/llvm` below with the installation
 that supplies Clang, clang-scan-deps, llvm-dwp,
 llvm-dwarfdump, llvm-profdata and llvm-cov. Use the matching gcov for GCC tests.
@@ -49,12 +49,8 @@ python3 tests/integration.py Project.test_starter Project.test_project_config
 python3 tests/integration.py Project.test_source_cell_starter Project.test_source_cell_diamond
 python3 tests/integration.py Project.test_vendor_sources Project.test_patched_module
 python3 tests/integration.py Project.test_prelude_git_fetch Project.test_local_archive
-python3 tests/integration.py Project.test_archive_recipe
-python3 tests/integration.py Project.test_cpp_recipe Project.test_cmake_package
-python3 tests/integration.py Project.test_recipe_cmake_module_sources
 python3 tests/integration.py Project.test_module_link_modes Project.test_pic_unrelated_shared_dep
 python3 tests/integration.py Project.test_reexported_module_link Project.test_shared_inline_link
-python3 tests/integration.py Project.test_recipe_audit_settings Project.test_cmake_char_abi
 python3 tests/integration.py Project.test_inline_test_modifiers Project.test_optional_public_header
 python3 tests/integration.py Project.test_prelude_toolchain Project.test_toolchain_prefix Project.test_toolchain_distribution
 python3 tests/integration.py Project.test_split_dwarf Project.test_clang_coverage
@@ -72,29 +68,8 @@ The diamond test pins a different revision of the shared dependency in the consu
 workspace, verifies both importers use one BMI and checks the final link.
 It also exercises a cell alias and a conflicting second provider.
 
-Run [RocksDB](#exercise-a-local-rocksdb-checkout) and
-[GCC](extensions.md#gcc-backend) separately when the
-corresponding dependencies are available.
-
-## Exercise a local RocksDB checkout
-
-The opt-in test uses Git and the host zstd development package. It pins
-the checkout's current HEAD and passes the local repository URL and commit
-to Prelude's `git_fetch`. Only committed sources enter the build. Keeping
-the upstream BUCK files inside the generated tree lets `filegroup` combine
-the checkout and the local CMake wrapper in one directory.
-The [CMake wrapper](../tests/rocksdb/project/CMakeLists.txt)
-sets the include order for the MultiScan translation unit under libc++.
-Transaction assertions in this source tree require RTTI in Debug.
-
-```sh
-RULES_CPP_ROCKSDB="$HOME/project/rocksdb" ROCKSDB_JOBS=4 \
-  python3 tests/integration.py Project.test_rocksdb
-```
-
-The test builds a static library in Debug with ASan and in Release with
-ThinLTO and RTTI disabled. The [consumer](../tests/rocksdb/main.cc) writes a
-value using zstd compression, flushes, closes, reopens and checks the value.
+Run the [GCC tests](extensions.md#gcc-backend) separately with GCC 16
+and libstdc++ module sources.
 
 ## Compiler compatibility probes
 
@@ -141,8 +116,16 @@ A compilation database entry can reference BMIs through a response file.
 Tracking the text of that file alone misses changes to a BMI at the same
 path. The lint rule resolves `ModuleCommands` from the configured target's
 dynamic value to keep the command's artifact dependencies and header tags.
-The impact query reads the plan artifacts from the module source graph.
-Keep analysis of these outputs in the consuming tool.
+The same commands let cmk prepare a single translation unit. Ordinary C++
+commands come from Prelude. The module graph carries typed source artifacts,
+direct and exported dependencies, and a plan artifact per target. The
+source checker requests only the sources. The impact query requests plans,
+which require scanning. The consuming tool owns both output formats.
+
+For checks that produce a Make depfile, invoke `ModuleTools.dep_processor`
+with `validate <raw> <output>` and supply Buck2 action metadata through
+`CPP_INPUTS`. This uses the compiler's input validation and keeps the
+processor's internal files private.
 
 Run `python3 tests/graph_workload.py --size 100 --profile` separately
 to measure the application target's analysis allocations.

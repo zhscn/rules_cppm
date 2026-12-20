@@ -26,10 +26,11 @@ cd ../demo
 If you have a version of cmk with `new --buck2`, you can also run
 `cmk new demo --buck2` and `cd demo` from outside a checkout. cmk
 downloads a pinned starter. Use `new.py` to select the revision in
-your checkout or include optional packages. Use [cmk](docs/tools.md#optional-developer-tools)
+your checkout or select the GCC template. Use [cmk](docs/tools.md#optional-developer-tools)
 for optional formatting, lint and IDE queries.
 
-Build actions use `/usr/bin/python3`. You also need the system C library
+Build actions use Prelude's [Python bootstrap toolchain](docs/workspace.md#python-bootstrap),
+which defaults to `python3` on the execution platform. You also need the system C library
 development files, [DotSlash](https://dotslash-cli.com/) on `PATH` and a
 matching LLVM installation. Use a local installation or
 [let Buck2 supply LLVM](docs/workspace.md#let-buck2-supply-llvm) from a
@@ -63,15 +64,18 @@ check fails, see [workspace setup](docs/workspace.md#check-a-configured-toolchai
 
 ## How the targets fit together
 
-The starter creates two packages. In `math/BUCK`, `cpp_module` discovers
-`math.cppm` and uses the target name as the expected module name.
+In `math/BUCK`, the [project testing macro](buck/testing/defs.bzl) combines
+`cpp_module` with a Prelude `cxx_test`. The project selects files with `glob()`.
+The module rule uses the target name as the module name. For a library with no inline
+tests, load `cpp_module` directly from `@rules_cpp//:defs.bzl`.
 
 ```python
-load("@rules_cpp//:defs.bzl", "cpp_module")
+load("//buck/testing:defs.bzl", "tested_cpp_module")
 
-cpp_module(
+tested_cpp_module(
     name = "math",
-    inline_tests = True,
+    srcs = glob(["**/*.cppm", "**/*.cc"]),
+    headers = glob(["**/*.h", "**/*.hpp"]),
     visibility = ["PUBLIC"],
 )
 ```
@@ -82,7 +86,12 @@ brings the compiled implementation into the link.
 ```python
 load("@rules_cpp//:defs.bzl", "cpp_module_binary")
 
-cpp_module_binary(name = "app", deps = ["//math:math"])
+cpp_module_binary(
+    name = "app",
+    srcs = glob(["**/*.cc"]),
+    headers = glob(["**/*.h", "**/*.hpp"]),
+    deps = ["//math:math"],
+)
 ```
 
 For `import std;` add `"rules_cpp//:std"` to the importing target's
@@ -156,7 +165,6 @@ update function and uses [zlib](example/vendor/BUCK) through a Buck2 label.
 | Choose a rule, control imports, track headers or write inline tests | [Modules and targets](docs/modules.md) |
 | Select a preset, sanitizer, standard library or custom toolchain | [Build configurations](docs/configuration.md) |
 | Build third-party sources, use a system library or link an SDK | [External dependencies](docs/dependencies.md) |
-| Run an upstream build with CMake or Bash | [Optional recipes](docs/recipes.md) (`new.py --with-recipes`) |
 | Debug with Split DWARF or collect Clang and GCC coverage | [Debug information and coverage](docs/instrumentation.md) |
 | Choose a link style or deploy shared libraries | [Linking and deployment](docs/linking.md) |
 | Build a single file, set up an editor, run checks or investigate a rebuild | [Developer tools](docs/tools.md) |

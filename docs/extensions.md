@@ -26,10 +26,10 @@ sources with Buck2 output groups and pass dependencies through as labels.
 A provider carrying only an archive cannot describe legal import names
 or the private BMIs Clang needs to read a public interface.
 
-[The module provider](../buck/rules_cpp/providers.bzl) carries a dynamic
+[The module provider](../rules/providers.bzl) carries a dynamic
 index and the source graph for tooling. Analysis declares object outputs
-and passes them to the [Prelude constructors](../buck/rules_cpp/native.bzl).
-The [dynamic action](../buck/rules_cpp/modules.bzl) reads P1689 scans
+and passes them to the [Prelude constructors](../rules/native.bzl).
+The [dynamic action](../rules/modules.bzl) reads P1689 scans
 and the indices of direct module dependencies. It resolves imports and binds the object outputs to
 compile actions in topological order. Changes to the internal providers
 or Prelude constructors should be tested together with the pinned launcher.
@@ -80,8 +80,6 @@ When updating an existing project, copy the preset or set
 The GCC preset honors compilation mode, sanitizers, exceptions, RTTI and inline tests.
 Both LTO selections use GCC `-flto`, including the release preset.
 LLVM runtime and libc++ hardening selections apply only to Clang.
-The recipe extension requires Clang. Requesting both starter extensions
-copies both directories and leaves Clang and recipes active.
 
 Declare `rules_cpp//:std` for `import std;` or `rules_cpp//:std.compat` for
 `import std.compat;`. The latter re-exports the former. Check that

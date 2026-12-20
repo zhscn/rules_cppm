@@ -30,7 +30,7 @@ class Workspace(unittest.TestCase):
         temp = tempfile.TemporaryDirectory(prefix="rules-cpp-")
         self.addCleanup(temp.cleanup)
         self.work = Path(temp.name)
-        for name in ("example", "PACKAGE", "buck", ".buckconfig"):
+        for name in ("example", "PACKAGE", "rules", "buck", ".buckconfig"):
             src = ROOT / name
             if src.is_dir():
                 shutil.copytree(src, self.work / name)
@@ -40,9 +40,7 @@ class Workspace(unittest.TestCase):
         self.write(
             ".buckconfig.local",
             f"""[rules_cpp]
-llvm_prefix = {self.prefix}
-cmake = {shutil.which("cmake") or "cmake"}
-ninja = {shutil.which("ninja") or "ninja"}""",
+llvm_prefix = {self.prefix}""",
         )
         self.addCleanup(
             subprocess.run, [self.buck, "kill"], cwd=self.work, capture_output=True

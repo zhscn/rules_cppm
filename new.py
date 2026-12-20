@@ -8,19 +8,19 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent
 
 
-def create(destination, *, with_recipes=False, with_gcc=False):
+def create(destination, *, with_gcc=False):
     if destination.exists() and (
         not destination.is_dir() or any(destination.iterdir())
     ):
         raise ValueError(f"{destination} must be new or empty")
-    packages = ["config", "toolchains", "rules_cpp"]
-    if with_recipes:
-        packages.append("recipes")
+    packages = ["config", "toolchains", "testing"]
     if with_gcc:
         packages.append("gcc_modules")
-    for package in packages:
-        if destination.resolve().is_relative_to(ROOT / "buck" / package):
-            raise ValueError(f"choose a destination outside buck/{package}")
+    sources = {name: ROOT / "buck" / name for name in packages}
+    sources["rules_cpp"] = ROOT / "rules"
+    for source in sources.values():
+        if destination.resolve().is_relative_to(source):
+            raise ValueError(f"choose a destination outside {source}")
     destination.parent.mkdir(parents=True, exist_ok=True)
     with tempfile.TemporaryDirectory(dir=destination.parent) as tmp:
         work = Path(tmp) / "project"
@@ -29,34 +29,37 @@ def create(destination, *, with_recipes=False, with_gcc=False):
         for name in (
             "PACKAGE",
             ".gitignore",
-            ".buckconfig",
             ".clang-format",
             ".clang-tidy",
         ):
             shutil.copyfile(ROOT / name, work / name)
-        for package in packages:
+        (work / ".buckconfig").write_text(
+            (ROOT / ".buckconfig")
+            .read_text()
+            .replace("rules_cpp = rules", "rules_cpp = buck/rules_cpp")
+        )
+        for package, source in sources.items():
             shutil.copytree(
-                ROOT / "buck" / package,
+                source,
                 work / "buck" / package,
                 ignore=shutil.ignore_patterns(
                     "__pycache__", "*.pyc", ".git", "buck-out"
                 ),
             )
-        if with_gcc and not with_recipes:
+        if with_gcc:
             (work / "buck/toolchains/BUCK").write_text(
                 'load("@root//buck/gcc_modules:defs.bzl", "gcc_toolchains")\n\ngcc_toolchains()\n'
             )
-        elif not with_recipes:
-            (work / "buck/toolchains/BUCK").write_text(
-                'load(":defs.bzl", "default_toolchains")\n\ndefault_toolchains()\n'
-            )
         (work / "math").mkdir()
         (work / "app").mkdir()
-        (work / "math/BUCK").write_text("""load("@rules_cpp//:defs.bzl", "cpp_module")
+        (
+            work / "math/BUCK"
+        ).write_text("""load("//buck/testing:defs.bzl", "tested_cpp_module")
 
-cpp_module(
+tested_cpp_module(
     name = "math",
-    inline_tests = True,
+    srcs = glob(["**/*.cppm", "**/*.cc"]),
+    headers = glob(["**/*.h", "**/*.hpp"]),
     visibility = ["PUBLIC"],
 )
 """)
@@ -64,7 +67,12 @@ cpp_module(
             work / "app/BUCK"
         ).write_text("""load("@rules_cpp//:defs.bzl", "cpp_module_binary")
 
-cpp_module_binary(name = "app", deps = ["//math:math"])
+cpp_module_binary(
+    name = "app",
+    srcs = glob(["**/*.cc"]),
+    headers = glob(["**/*.h", "**/*.hpp"]),
+    deps = ["//math:math"],
+)
 """)
         (work / "math/math.cppm").write_text("""export module math;
 
@@ -85,18 +93,9 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("directory", type=Path)
     parser.add_argument(
-        "--with-recipes",
-        action="store_true",
-        help="Include the optional Bash and CMake rules in buck/recipes",
-    )
-    parser.add_argument(
         "--with-gcc",
         action="store_true",
         help="Include the GCC 16 backend in buck/gcc_modules",
     )
     args = parser.parse_args()
-    create(
-        args.directory.absolute(),
-        with_recipes=args.with_recipes,
-        with_gcc=args.with_gcc,
-    )
+    create(args.directory.absolute(), with_gcc=args.with_gcc)

@@ -1,6 +1,6 @@
 [cells]
 root = .
-rules_cpp = buck/rules_cpp
+rules_cpp = rules
 prelude = prelude
 toolchains = buck/toolchains
 none = none

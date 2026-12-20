@@ -2,7 +2,6 @@ load(":stdlib.bzl", "standard_module")
 
 export_file(name = "depfile.py", visibility = ["PUBLIC"])
 export_file(name = "stdlib.py", visibility = ["PUBLIC"])
-export_file(name = "checks.py", mode = "reference", visibility = ["PUBLIC"])
 
-standard_module(name = "std", preferred_linkage = "static", visibility = ["PUBLIC"])
-standard_module(name = "std.compat", preferred_linkage = "static", exported_deps = [":std"], visibility = ["PUBLIC"])
+standard_module(name = "std", preferred_linkage = "static", archive_allow_cache_upload = True, visibility = ["PUBLIC"])
+standard_module(name = "std.compat", preferred_linkage = "static", archive_allow_cache_upload = True, exported_deps = [":std"], visibility = ["PUBLIC"])

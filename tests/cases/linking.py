@@ -15,6 +15,8 @@ class Linking:
         for archive, link in [(None, None), (True, False), (False, True), (True, True)]:
             with self.subTest(archive=archive, link=link):
                 lib = {} if archive is None else {"archive_allow_cache_upload": archive}
+                if link is not None:
+                    lib["allow_cache_upload"] = link
                 exe = {} if link is None else {"allow_cache_upload": link}
                 self.write(
                     "cache/BUCK",
@@ -29,7 +31,7 @@ class Linking:
                 actions = json.loads(
                     self.buck2(
                         "aquery",
-                        "kind(run, deps(//cache:app))",
+                        "kind(run, deps(//cache:app) + all_actions(//cache:value + //cache:app))",
                         "--output-attribute",
                         "^(category|allow_cache_upload)$",
                         "--json",
@@ -42,7 +44,107 @@ class Linking:
                 self.assertEqual(
                     uploads["cxx_link_executable"], str(bool(link)).lower()
                 )
-                self.assertEqual(uploads["cpp_compile"], "None")
+                for category in ("cpp_scan", "cpp_compile"):
+                    self.assertEqual(
+                        [
+                            a["allow_cache_upload"]
+                            for a in actions.values()
+                            if a["category"] == category
+                        ],
+                        ["None" if link is None else str(link).lower()] * 2,
+                    )
+
+    def test_prelude_module_api(self):
+        self.use_starter()
+        self.write("native/BUCK", 'cxx_test(name="smoke", srcs=["test.cc"])')
+        self.write("native/test.cc", "int main() {}")
+        self.buck2("test", "//native:smoke")
+        self.replace(
+            "buck/toolchains/BUCK",
+            "default_toolchains()",
+            'default_toolchains(post_link_flags=["-lm"], link_ordering="topological", supports_content_based_paths=False)',
+        )
+        self.write("math/data.txt", "42")
+        self.replace(
+            "math/BUCK",
+            "cpp_module(",
+            """
+cxx_flags(name="common", compiler_flags=["-DSHARED=1"])
+cpp_module(
+    flags=[":common"],
+    lang_compiler_flags={"cxx": ["-DLANG=1"]},
+    lang_preprocessor_flags={"cxx": ["-DPP=1"]},
+    resources=["data.txt"],
+    archive_contents="normal", use_archive=True,
+    link_ordering="topological",
+    link_style="static_pic",
+    post_linker_flags=["-lm"],
+    local_linker_flags=["-lm"],
+    exported_post_linker_flags=["-lm"],
+    test_kwargs={"env": {"CHECK": "yes"}, "args": ["--smoke"], "contacts": ["dev"],
+                 "remote_execution": "disabled", "supports_test_execution_caching": False,
+                 "network_access": "all", "test_rule_timeout_ms": 30000, "run_test_separately": True},
+""",
+        )
+        self.replace(
+            "math/math.cppm",
+            "export module math;",
+            """export module math;
+static_assert(SHARED && LANG && PP);
+extern "C" char *getenv(const char*);""",
+        )
+        self.replace("math/math.cppm", "== 9", '== 9 && getenv("CHECK") != nullptr')
+        self.replace(
+            "app/BUCK",
+            "cpp_module_binary(",
+            'cpp_module_binary(binary_linker_flags=["-lm"], post_linker_flags=["-Wl,--defsym=after_deps=42"],',
+        )
+        self.buck2("test", "//math:math")
+        self.buck2("run", "//app:app")
+        self.assertIn(
+            "after_deps",
+            subprocess.check_output(["nm", self.output("//app:app")], text=True),
+        )
+        self.buck2("build", "//math:math[third-party-build]")
+        for target, provider in [
+            ("//math:math", "ThirdPartyBuildInfo"),
+            ("//app:app", "UnixEnvInfo"),
+        ]:
+            self.assertIn(provider, self.buck2("audit", "providers", target, "--list"))
+        for attr in (
+            "soname",
+            "preferred_linkage",
+            "exported_linker_flags",
+            "link_whole",
+        ):
+            self.write(
+                "bad/BUCK",
+                f'load("@rules_cpp//:defs.bzl", "cpp_module_binary")\ncpp_module_binary(name="bad", {attr}=True)',
+            )
+            self.buck2(
+                "targets", "//bad:bad", error=f"Unsupported module attribute '{attr}'"
+            )
+
+    def test_standard_archive_cache(self):
+        self.buck2("build", "rules_cpp//:std.compat")
+        actions = json.loads(
+            self.buck2(
+                "aquery",
+                "kind(run, deps(rules_cpp//:std.compat + rules_cpp//:std))",
+                "--output-attribute",
+                "^(category|allow_cache_upload)$",
+                "--json",
+            )
+        )
+        for category, expected in [("archive", "true"), ("cpp_std", "None")]:
+            self.assertEqual(
+                [
+                    a["allow_cache_upload"]
+                    for a in actions.values()
+                    if a["category"] == category
+                ],
+                [expected, expected],
+            )
 
     def test_module_native_link_attributes(self):
         self.write(
@@ -303,6 +405,52 @@ class Linking:
         )
         self.assertIn("$ORIGIN", paths())
         self.buck2("run", "//app:app")
+
+    def test_inline_link_flags(self):
+        self.write(
+            "subject/BUCK",
+            """
+            load("@rules_cpp//:defs.bzl", "cpp_module")
+            cpp_module(
+                name="subject", inline_tests=True, preferred_linkage="shared",
+                target_compatible_with=["root//buck/config:compilation_mode[dbg]"],
+                local_linker_flags=["-Wl,--defsym=library_only=1"],
+                linker_flags=["-Wl,--defsym=common_flag=1"],
+                post_linker_flags=["-Wl,--defsym=common_post=1"],
+                exported_post_linker_flags=["-Wl,--defsym=exported_flag=1"],
+                test_kwargs={
+                    "linker_flags": ["-Wl,--defsym=test_flag=1"],
+                    "post_linker_flags": ["-Wl,--defsym=test_post=1"],
+                    "binary_linker_flags": ["-Wl,--defsym=test_binary=1"],
+                },
+            )
+            """,
+        )
+        self.write(
+            "subject/subject.cppm",
+            """
+            export module subject;
+            export int value() { return 42; }
+            #ifdef CPP_TEST
+            CPP_TEST_CASE("value") { CPP_CHECK(value() == 42); }
+            #endif
+            """,
+        )
+        self.buck2("test", "//subject:subject")
+        for label, runner in [
+            ("//subject:subject[shared]", False),
+            ("//subject:subject-test", True),
+        ]:
+            symbols = subprocess.check_output(
+                ["nm", self.output(label)], text=True
+            ).split()
+            for flag in ("common_flag", "common_post"):
+                self.assertIn(flag, symbols)
+            self.assertEqual("library_only" in symbols, not runner)
+            for flag in ("test_flag", "test_post", "test_binary", "exported_flag"):
+                self.assertEqual(flag in symbols, runner)
+        self.replace("subject/BUCK", "target_compatible_with", "compatible_with")
+        self.buck2("targets", "//subject:subject", error="Use target_compatible_with")
 
     def test_shared_inline_link(self):
         self.use_starter()

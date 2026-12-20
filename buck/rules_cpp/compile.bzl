@@ -10,7 +10,7 @@ load("@prelude//cxx:headers.bzl", "add_headers_dep_files", "cxx_get_regular_cxx_
 load("@prelude//cxx:preprocessor.bzl", "cxx_inherited_preprocessor_infos")
 load(":artifacts.bzl", "CppModule", "gcc_mapper", "import_inputs")
 load(":build_types.bzl", "BuildInputs")
-load(":checks.bzl", "lint_unit", "source_checks")
+load(":toolchain.bzl", "module_cache_upload")
 
 def module_inputs(ctx, tools, deps, forward):
     sources = {file.short_path: file for file in ctx.attrs.units}
@@ -27,6 +27,8 @@ def module_inputs(ctx, tools, deps, forward):
         srcs = [CxxSrcWithFlags(file = model)],
         compiler_flags = ctx.attrs.compiler_flags,
         preprocessor_flags = ctx.attrs.preprocessor_flags,
+        lang_compiler_flags = ctx.attrs.lang_compiler_flags,
+        lang_preprocessor_flags = ctx.attrs.lang_preprocessor_flags,
         cxx_flags = cxx_attr_flags(ctx),
         _cxx_toolchain = ctx.attrs._cxx_toolchain,
     )
@@ -60,12 +62,12 @@ def module_inputs(ctx, tools, deps, forward):
     if ctx.attrs.section:
         local.add("-DCPP_TEST=1", ctx.attrs.section, "-include", ctx.attrs._test_header)
     spec = BuildInputs(
+        allow_cache_upload = module_cache_upload(ctx, get_cxx_toolchain_info(ctx).cxx_compiler_info),
         label = str(ctx.label.raw_target()),
         tc = tools,
         gcc = gcc,
         owner = owner,
         forward = forward,
-        checks = source_checks(ctx, tools),
         sources = sources,
         command = cmd_args(cc.base_compile_cmd, cc.argsfile.cmd_form, local),
         editor = cmd_args(cc.base_compile_cmd, cc.argsfile.args_without_file_prefix_args, local),
@@ -80,6 +82,7 @@ def _run(actions, spec, path, category, cmd):
     actions.run(
         cmd, category = category, identifier = spec.label + " " + path,
         dep_files = tags,
+        allow_cache_upload = spec.allow_cache_upload,
         metadata_env_var = "CPP_INPUTS",
         metadata_path = "metadata/" + category + "/" + path + ".json",
     )
@@ -135,13 +138,12 @@ def compile_unit(actions, spec, modules, path, unit, imported, outputs):
             cmd_args("/bin/sh", "-c", 'echo "$1 does not emit a BMI. See the plan subtarget." >&2; exit 1', "bmi", path, bmi),
             category = "cpp_no_bmi", identifier = path, local_only = True,
         )
+    if "gcno/" + path in outputs:
+        cmd.add(cmd_args(hidden = outputs["gcno/" + path]))
     _run(actions, spec, path, "cpp_compile", cmd)
     entry = {"file": src, "directory": spec.root, "arguments": cmd_args(spec.editor, editor, "-c", src)}
     prepared = actions.write_json("editor/" + path + ".json", [entry], absolute = True, with_inputs = True)
     actions.run(cmd_args("/bin/cp", prepared, outputs["prepare/" + path]), category = "cpp_prepare", identifier = path, local_only = True)
-    lint = outputs.get("lint/" + path)
-    if lint:
-        lint_unit(actions, spec, path, entry["arguments"], inputs.values(), lint)
     reason = "no-provider"
     if unit.interface:
         reason = "interface"
@@ -155,4 +157,4 @@ def compile_unit(actions, spec, modules, path, unit, imported, outputs):
         "providers": {name: modules[name].owner for name in unit.imports},
         "reason": reason,
     }
-    return plan
+    return plan, entry["arguments"]

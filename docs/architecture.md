@@ -19,6 +19,7 @@ and the linker selected an implementation built with different macros.
 | How to build ordinary C and C++, propagate header requirements, select archives and shared libraries, and link executables | Prelude, including its C++ providers and constructors |
 | Which units provide modules, which imports are allowed and which BMIs each compiler action needs | [Module rules](../buck/rules_cpp/) using compiler scans and declared dependencies |
 | Whether a particular BMI is readable, and which declarations an import makes visible | The C++ compiler |
+| How to check coding style, run lint or explain rebuilds | [External cmk tools](tools.md#optional-developer-tools) that query the configured targets and their plans |
 | How to invoke an upstream build and expose its installed files | A project-owned adaptation, optionally using [recipes](recipes.md) |
 
 The starter is one implementation of project policy. A workspace with its
@@ -115,6 +116,27 @@ flattening inherited flags at each intermediate target can also multiply
 one header requirement across a diamond. Reuse Prelude providers and
 Buck2 transitive sets, preserving intentional flag order and repetition.
 
+### Object metadata at the Prelude boundary
+
+The adapter passes declared artifacts to Prelude as `extra_link_input`.
+This lets the same PIC object participate in static and shared links.
+Prelude derives stripped objects, bitcode metadata and debug side files
+from its own `CxxCompileOutput` records before adding those artifacts.
+Constructing records for the module rule's `[objects]` subtarget only
+affects that subtarget.
+
+The adapter also supplies single-DWARF objects through Prelude's external
+debug inputs and joins module coverage notes with `GcnoFilesInfo`. The
+project chooses compiler flags and tools. See [debug information and
+coverage](instrumentation.md) for the toolchain contract.
+
+When extending this boundary, preserve one producer for each derived
+artifact across link styles. For example, stripping the same PIC object
+in both the static and static PIC paths would declare the same output
+twice. Object format also matters. A ThinLTO object can contain LLVM
+bitcode even when its filename ends in `.o`. Apply ELF-specific tools
+only to native objects or the final linked image.
+
 ## Keep external builds at an explicit boundary
 
 The consuming workspace pins one provider for each imported module name.
@@ -136,9 +158,10 @@ configuration and give each object a single owner.
 
 The project chooses a [local LLVM installation or a directory
 artifact](workspace.md#let-buck2-supply-llvm). Prelude supplies the C++
-compiler and linker. Module actions consume the scanner, formatter and
-linter as `RunInfo` values, preserving their inputs when Buck2 supplies
-the tools. Host headers and runtimes still affect compatibility.
+compiler and linker. Module scans use the scanner from `ModuleTools`. The optional
+cmk CLI locates clang-format and clang-tidy under the same installation
+root. When Buck2 supplies LLVM, the directory artifact is an input to each
+action that uses it. Host headers and runtimes still affect compatibility.
 
 ## How to evaluate a change
 

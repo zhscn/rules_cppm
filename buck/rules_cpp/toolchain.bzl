@@ -8,13 +8,17 @@ _MODULES = "toolchains//:modules"
 INLINE_TESTS = _MODULES + "_tests"
 
 ModuleTools = provider(fields = {
+    "root": provider_field(str | Artifact),
     "scanner": provider_field(RunInfo),
-    "formatter": provider_field(RunInfo),
-    "tidy": provider_field(RunInfo),
     "runtime_dependency_handling": provider_field(str | None),
     "experimental_non_cascading": provider_field(bool),
     "dep_tools": provider_field(Artifact),
 })
+
+def module_cache_upload(ctx, compiler):
+    # Preserve the execution platform default when neither layer selects a policy.
+    override = ctx.attrs.allow_cache_upload
+    return override if override != None else compiler.allow_cache_upload
 
 def compiler_flags(info):
     """Keep the same preprocessor and compiler argument order as Prelude."""
@@ -45,9 +49,8 @@ def _impl(ctx):
         "dep_file_utils.py": files["dep_file_utils.py"],
     })
     return [DefaultInfo(), ModuleTools(
+        root = root,
         scanner = tool("clang-scan-deps"),
-        formatter = tool("clang-format"),
-        tidy = tool("clang-tidy"),
         runtime_dependency_handling = a.runtime_dependency_handling,
         experimental_non_cascading = a.experimental_non_cascading,
         dep_tools = processor,

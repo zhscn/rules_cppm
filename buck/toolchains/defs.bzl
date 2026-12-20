@@ -2,8 +2,7 @@
 
 load("@prelude//cxx:cxx_toolchain_types.bzl", "LinkerType")
 load("@prelude//toolchains:cxx.bzl", "CxxToolsInfo", "cxx_tools_info_toolchain", "system_cxx_toolchain")
-load("@prelude//toolchains:genrule.bzl", "system_genrule_toolchain")
-load("@prelude//toolchains:python.bzl", "system_python_bootstrap_toolchain")
+load("@toolchains//:common.bzl", "common_toolchains", "configured_toolchain")
 load("@rules_cpp//:toolchain.bzl", "module_toolchain", "toolchain_root")
 load(":doctor.bzl", "toolchain_doctor")
 
@@ -49,10 +48,12 @@ def default_toolchains(
         link_style = "static",
         runtime_dependency_handling = "symlink",
         recipe_toolchain = None,
-        distribution = None):
+        distribution = None,
+        post_link_flags = [],
+        link_ordering = None,
+        supports_content_based_paths = False):
     """Register the project C++ toolchain and matching named-module tools."""
-    system_genrule_toolchain(name = "genrule", visibility = ["PUBLIC"])
-    system_python_bootstrap_toolchain(name = "python_bootstrap", visibility = ["PUBLIC"])
+    common_toolchains()
     if standard not in ["23", "26"]:
         fail("Expected C++ standard 23 or 26")
     if distribution != None:
@@ -86,10 +87,13 @@ def default_toolchains(
         "thin": ["-flto=thin"],
         "full": ["-flto=full"],
     })
+    common = common + _select("coverage", {"on": ["-fprofile-instr-generate"]})
     compile = common + ["-ffunction-sections", "-fdata-sections"] + _select("compilation_mode", {
         "dbg": ["-g"],
         "opt": ["-O2", "-g0", "-DNDEBUG"],
     }) + _select("sanitizer", {"none": []}, ["-fno-omit-frame-pointer", "-fno-sanitize-recover=all"]) + compile_flags
+    compile = compile + _select("coverage", {"on": ["-fcoverage-mapping"]})
+    compile = compile + _select("split_dwarf", {"on": ["-g", "-gsplit-dwarf=single"]})
     hardening = _select("hardening", {
         mode: ["-D_LIBCPP_HARDENING_MODE=_LIBCPP_HARDENING_MODE_" + mode.upper()]
         for mode in ["none", "fast", "extensive", "debug"]
@@ -106,15 +110,19 @@ def default_toolchains(
         "libunwind": ["--unwindlib=libunwind"] + (["-L" + unwind_dir] if unwind_dir else []),
     }) + link_flags
     register(
-        name = "cxx",
+        name = "cxx_base",
         c_flags = compile + c_flags,
         cxx_flags = cxx,
         # Both Prelude toolchains select LLD for Clang on Linux.
         link_flags = _select("linker", {"system": ["-fuse-ld=ld"]}) + link,
         link_style = link_style,
+        link_ordering = link_ordering,
+        post_link_flags = post_link_flags,
+        supports_content_based_paths = supports_content_based_paths,
         visibility = ["PUBLIC"],
         **tools
     )
+    configured_toolchain(prefix = prefix, distribution = distribution)
     module_toolchain(
         name = "modules",
         prefix = prefix,

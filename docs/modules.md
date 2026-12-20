@@ -63,7 +63,11 @@ Keep implementation dependencies in `deps`. Re-exporting a partition with
 `export import :checksum;` needs no extra target dependency.
 
 Only module-aware rules forward importable names. Use a direct dependency
-when a native library sits between two module targets.
+when a native library sits between two module targets. Choose one provider
+for each module name across the entire program. A native library can bring
+a second provider into the link without forwarding its module index. The
+planner cannot detect that conflict, and the linker may resolve calls to
+a different implementation from the one described by the imported BMI.
 
 For `import std;` declare `"rules_cpp//:std"`. For `import std.compat;`
 declare `"rules_cpp//:std.compat"`, which also exports the `std` target.
@@ -143,6 +147,41 @@ the same `-m` arguments to build and test the same variant.
 The runner inherits the module's `labels`. For example, add
 `labels = ["fast"]` to `cpp_module` and use `./buck2 test //math:math --include fast`
 to select its tests. Buck2 filters the runner as a whole.
+
+Use `target_compatible_with` on both module rules. All listed constraints
+must match. The runner also requires the toolchain's inline test condition.
+
+The runner uses Prelude's `cxx_test` attributes and links the subject's
+objects directly. It shares the module's compatibility constraints,
+resources, `flags`, link settings and upload policy. It runs from the
+project root so tests in external Git cells also have a working directory.
+Pass test settings separately from compilation settings.
+
+```python
+cpp_module(
+    name = "math",
+    inline_tests = True,
+    test_kwargs = {
+        "env": {"MATH_MODE": "strict"},
+        "contacts": ["numerics"],
+        "remote_execution": "disabled",
+    },
+)
+```
+
+The runner links the module's object files directly. A symbol supplied by
+the shared library's `local_linker_flags` can therefore be missing from the
+test executable. Set `test_kwargs = {"linker_flags": ["-lm"]}` if only the
+test link needs that option. The runner appends test-specific `linker_flags`
+and `post_linker_flags` to the module's own and exported lists in each
+position. Use `binary_linker_flags` in `test_kwargs` for executable-only flags.
+
+`test_kwargs` also accepts `args`, `network_access`,
+`supports_test_execution_caching`, `test_rule_timeout_ms` and
+`run_test_separately`. Prelude resolves execution profiles through
+`toolchains//:remote_test_execution`. Timeout and scheduling metadata
+depend on the test executor. The built-in runner executes every registered
+case and ignores command-line arguments.
 
 The [starter](../README.md#start-a-project) supports these commands.
 
@@ -225,6 +264,13 @@ for target-local settings. Place options required by textual consumers
 on a native library. Select ABI, runtime and language options in the
 [project configuration](configuration.md) so producers, standard library
 modules and importers can all agree before compilation begins.
+
+To reuse a group of options, declare a Prelude `cxx_flags` target and
+reference it with `flags = [":warnings"]` on each participating target.
+Both module rules accept `lang_compiler_flags` and `lang_preprocessor_flags`
+with the `"cxx"` key. Scanning and compilation use the same C++ command
+template. Use `resources` for runtime data that Prelude should materialize
+with the executable.
 
 ## Experimental non-cascading builds
 

@@ -3,18 +3,14 @@
 load(":build_types.bzl", "BuildInputs")
 load(":compile.bzl", "compile_unit", "scan_units")
 load(":graph.bzl", "resolve_units")
-load(":providers.bzl", "CppModuleInfo", "ModuleIndex")
-load(":reports.bzl", "write_reports")
+load(":providers.bzl", "CppModuleInfo", "ModuleCommands", "ModuleIndex")
 
 def _plan(actions, spec, scans, deps, outputs):
     modules = {}
     published = {}
     owners = {}
-    children = []
     for dep, forward in zip(deps, spec.forward):
         index = dep.providers[ModuleIndex]
-        if index.reports:
-            children.append(index.reports)
         for name, origin in index.owners.items():
             if name in owners and owners[name] != origin:
                 fail("{}: duplicate provider of {} from {} and {}".format(spec.label, name, owners[name], origin))
@@ -28,19 +24,18 @@ def _plan(actions, spec, scans, deps, outputs):
 
     units, needed, order = resolve_units(scans, spec, modules, owners)
     plan = {}
+    commands = {}
     for path in order:
         unit = units[path]
-        plan[path] = compile_unit(actions, spec, modules, path, unit, unit.name in needed, outputs)
-    lints = [v.as_input() for k, v in outputs.items() if k.startswith("lint/")]
-    reports = write_reports(actions, spec, outputs, children, plan, lints)
+        plan[path], commands[path] = compile_unit(actions, spec, modules, path, unit, unit.name in needed, outputs)
+    actions.write_json(outputs["plan"], plan, pretty = True)
     if spec.owner:
         published[spec.owner] = modules[spec.owner]
         owners[spec.owner] = spec.label
     return [ModuleIndex(
         primaries = published,
         owners = owners,
-        reports = reports,
-    )]
+    ), ModuleCommands(arguments = commands)]
 
 _compile = dynamic_actions(
     impl = _plan,

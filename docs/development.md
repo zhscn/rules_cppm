@@ -19,21 +19,20 @@ to identify which layer owns the behavior and how to test it.
 | Dependencies | [Prelude source examples](dependencies.md), [SDKs](../buck/recipes/sdk.bzl) |
 | Optional recipes | [Rules](../buck/recipes/defs.bzl), [Toolchain settings](../buck/recipes/toolchain.bzl), [Bash environment](../buck/recipes/recipe.py), [CMake install script](../buck/recipes/install.sh) |
 | GCC backend | [Toolchain](../buck/gcc_modules/defs.bzl), [Mapper](../buck/rules_cpp/artifacts.bzl), [Standard library](../buck/rules_cpp/stdlib.py) |
-| Reports and checks | [Reports](../buck/rules_cpp/reports.bzl), [check actions](../buck/rules_cpp/checks.bzl), [CLI](../cmd/cxx-check/) |
 
 ## Run the test suite
 
 Use the [Linux workflow](../.github/workflows/compat.yml) for the tool versions
 and installation layout. In addition to the [workspace tools](workspace.md#set-up-local-tools),
-install Go 1.26, a stable Rust toolchain, the system libstdc++ and zlib
+install a stable Rust toolchain, the system libstdc++ and zlib
 development packages, CMake, Ninja, Git, tar and GNU patch. Put DotSlash, CMake, Ninja
 and `rustc` on `PATH`. Replace `/opt/llvm` below with the installation
-that supplies Clang, clang-scan-deps, clang-tidy and clang-format.
+that supplies Clang, clang-scan-deps, llvm-dwp,
+llvm-dwarfdump, llvm-profdata and llvm-cov. Use the matching gcov for GCC tests.
 
 ```sh
 export BUCK2="$PWD/buck2"
 export LLVM_PREFIX=/opt/llvm
-go test ./...
 python3 -m unittest discover -s tests
 python3 tests/ci.py
 ```
@@ -58,7 +57,10 @@ python3 tests/integration.py Project.test_reexported_module_link Project.test_sh
 python3 tests/integration.py Project.test_recipe_audit_settings Project.test_cmake_char_abi
 python3 tests/integration.py Project.test_inline_test_modifiers Project.test_optional_public_header
 python3 tests/integration.py Project.test_prelude_toolchain Project.test_toolchain_prefix Project.test_toolchain_distribution
-python3 tests/integration.py Project.test_independent_toolchain
+python3 tests/integration.py Project.test_split_dwarf Project.test_clang_coverage
+RULES_CPP_GCC=1 python3 tests/integration.py Project.test_gcc_coverage
+python3 tests/integration.py Project.test_independent_toolchain Project.test_prelude_module_api
+python3 tests/integration.py Project.test_module_cache_upload Project.test_standard_archive_cache
 python3 tests/integration.py Project.test_clang_import_diagnostic Project.test_header_flags_stay_local
 ```
 
@@ -134,9 +136,13 @@ A chain of n modules carries n(n−1)/2 prior module references in compiler
 commands, while each fan-out leaf needs just one. Each target publishes
 its own commands through `CxxCompilationDbInfo`. Prelude traverses the
 configured graph when an editor requests a recursive database. The
-impact and check reports use transitive sets, expanded only on request.
-Their JSON processing runs separately from the scanner and compiler's
-depfile validation. Editing the report logic leaves compilation cached.
+external cmk tools query that provider and `ModuleCompilationInfo`.
+A compilation database entry can reference BMIs through a response file.
+Tracking the text of that file alone misses changes to a BMI at the same
+path. The lint rule resolves `ModuleCommands` from the configured target's
+dynamic value to keep the command's artifact dependencies and header tags.
+The impact query reads the plan artifacts from the module source graph.
+Keep analysis of these outputs in the consuming tool.
 
 Run `python3 tests/graph_workload.py --size 100 --profile` separately
 to measure the application target's analysis allocations.

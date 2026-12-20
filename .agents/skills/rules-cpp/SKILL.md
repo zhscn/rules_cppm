@@ -1,6 +1,6 @@
 ---
 name: rules-cpp
-description: 使用 Buck2 与 rules_cpp 创建、配置、构建、运行、测试和诊断 C++ 项目。适用于加载 @rules_cpp 的 BUCK 工程、Buck2 C++ 目标与配置查询、单文件编译、IDE 准备、cxx-check、外部依赖接入和 rules_cpp 本身的开发。纯 C++ 模块设计或普通 CMake 工程无需此技能。
+description: 使用 Buck2 与 rules_cpp 创建、配置、构建、运行、测试和诊断 C++ 项目。适用于加载 @rules_cpp 的 BUCK 工程、Buck2 C++ 目标与配置查询、单文件编译、IDE 准备、cmk 检查、外部依赖接入和 rules_cpp 本身的开发。纯 C++ 模块设计或普通 CMake 工程无需此技能。
 ---
 
 # rules_cpp 与 Buck2
@@ -41,9 +41,11 @@ description: 使用 Buck2 与 rules_cpp 创建、配置、构建、运行、测�
 ./buck2 test //math:math -m release -m tests
 ```
 
-用 `run` 执行程序，程序参数放在 `--` 之后，例如 `./buck2 run //app:app -m release -- --help`。用 `test` 选择实际注册测试的目标。核对用例数和失败信息，`NO TESTS RAN` 表示没有执行用例。模块内联测试需要 `cpp_module(inline_tests = True)` 和启用测试的配置，通常用 `#ifdef CPP_TEST` 包住 `CPP_TEST_CASE`。先验证目标测试，再运行使用该库的程序，覆盖实际链接与运行时加载。
+用 `run` 执行程序，程序参数放在 `--` 之后，例如 `./buck2 run //app:app -m release -- --help`。用 `test` 选择实际注册测试的目标。核对用例数和失败信息，`NO TESTS RAN` 表示没有执行用例。模块内联测试需要 `cpp_module(inline_tests = True)` 和启用测试的配置，通常用 `#ifdef CPP_TEST` 包住 `CPP_TEST_CASE`。普通 `cxx_test` 和内联测试都需要 `toolchains//:test` 和 `toolchains//:remote_test_execution`。模板已注册这两项。用 `test_kwargs = {"env": {"MODE": "strict"}}` 给内联测试传运行环境。先验证目标测试，再运行使用该库的程序，覆盖实际链接与运行时加载。
 
 模板预设中，`debug` 开启测试，`release` 关闭测试并启用 ThinLTO。`-m opt` 只改变编译模式。后一个 modifier 只覆盖它设置的约束。需要同时比较两个变体时可用 `./buck2 build //app:app '//app:app?no_rtti'`。添加项目别名、修改运行时或排查配置继承时查阅[工程与配置](references/workspace.md)。
+
+模板默认关闭覆盖率和 Split DWARF。用 `-m debug -m coverage` 运行插桩测试。Clang 用 `-m debug -m split_dwarf` 构建程序和 `[dwp]`。收集覆盖率和调试信息时保留相同配置，参见[调试与覆盖率](references/tools.md#调试与覆盖率)。
 
 ## 单文件和开发工具
 
@@ -57,11 +59,8 @@ description: 使用 Buck2 与 rules_cpp 创建、配置、构建、运行、测�
 | 只导出当前目标的编译命令 | `./buck2 build '//app:app[compilation-database]' -m release --show-full-simple-output` |
 | 导出整个依赖图的编译命令 | `./buck2 bxl prelude//cxx/tools/compilation_database.bxl:generate -m release -- --targets root//app:app --recursive true` |
 | 看当前目标的扫描与 BMI 决策 | `./buck2 build '//math:math[plan]' --show-output` |
-| 看模块依赖图的潜在重建范围 | `./buck2 build '//app:app[impact]' --show-output` |
-| 检查本目标的格式和 lint | `./buck2 run '//app:app[check-all]'` |
-| 检查实际选中的模块依赖 | `./buck2 run '//app:app[check-all-deps]' -m release` |
 
-`build` 检查子目标会写 JSON 报告，即使有诊断也可能成功。`run` 会显示诊断并在发现问题时返回非零状态。批量检查可用 `cxx-check all --json --deps -m release //app:app`。只有明确需要修改源文件时才使用 `--fix`。详见[检查、BXL 与排错](references/tools.md)。
+直接使用上面的构建接口和 `[module-sources]`。有支持 Buck2 的 cmk 时，用 `cmk check --json --deps -m release //app:app` 检查选定目标及依赖，用 `cmk impact //app:app` 查看模块传播范围。详见[检查、BXL 与排错](references/tools.md)。
 
 ## 修改工程时
 

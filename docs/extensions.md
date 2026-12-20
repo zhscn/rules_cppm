@@ -105,7 +105,7 @@ produced compiled module interfaces (CMIs). Keep GCC and Clang module
 artifacts in separate graphs. The `[plan]` report marks an unimported
 implementation partition as `gcc-partition` because GCC still writes its
 `.gcm`. Clang-based lint requires Clang.
-For `[fmt]`, install `clang-format` under the configured prefix.
+For [format checks](tools.md#optional-developer-tools), install `clang-format` under the configured prefix.
 
 For a missing CMI, add `-flang-info-module-cmi` to the target's
 `compiler_flags` and compare GCC's loaded paths with the target's

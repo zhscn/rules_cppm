@@ -106,13 +106,6 @@ ninja = {shutil.which("ninja") or "ninja"}""",
         exe = self.output(target, *flags)
         self.assertEqual(subprocess.run([exe], check=False).returncode, expected)
 
-    def checker(self):
-        checker = self.work / "checker"
-        subprocess.run(
-            ["go", "build", "-o", checker, "./cmd/cxx-check"], cwd=ROOT, check=True
-        )
-        return checker
-
     @staticmethod
     def tarball(files):
         import io
@@ -213,12 +206,6 @@ ninja = {shutil.which("ninja") or "ninja"}""",
                     yield arg
 
         return list(expand(entry["arguments"]))
-
-    def ide(self, name, *args, flags=()):
-        output = self.buck2(
-            "bxl", "rules_cpp//tools:ide.bxl:" + name, *flags, "--", *args
-        )
-        return self.work / json.loads(output)["path"]
 
     def use_starter(self, *options):
         import sys

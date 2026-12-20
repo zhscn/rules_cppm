@@ -2,22 +2,24 @@
 
 import unittest
 
-from cases.checks import Checks
 from cases.configuration import Configuration
 from cases.dependencies import Dependencies
 from cases.incremental import Incremental
+from cases.instrumentation import Instrumentation
 from cases.interop import Interop
 from cases.linking import Linking
 from cases.modules import Modules
+from cases.outputs import Outputs
 from cases.recipes import Recipes
 from workspace import Workspace
 
 
 class Project(
-    Checks,
+    Outputs,
     Configuration,
     Dependencies,
     Incremental,
+    Instrumentation,
     Interop,
     Linking,
     Modules,

@@ -26,7 +26,8 @@ cd ../demo
 If you have a version of cmk with `new --buck2`, you can also run
 `cmk new demo --buck2` and `cd demo` from outside a checkout. cmk
 downloads a pinned starter. Use `new.py` to select the revision in
-your checkout or include optional packages.
+your checkout or include optional packages. Use [cmk](docs/tools.md#optional-developer-tools)
+for optional formatting, lint and IDE queries.
 
 Build actions use `/usr/bin/python3`. You also need the system C library
 development files, [DotSlash](https://dotslash-cli.com/) on `PATH` and a
@@ -156,6 +157,7 @@ update function and uses [zlib](example/vendor/BUCK) through a Buck2 label.
 | Select a preset, sanitizer, standard library or custom toolchain | [Build configurations](docs/configuration.md) |
 | Build third-party sources, use a system library or link an SDK | [External dependencies](docs/dependencies.md) |
 | Run an upstream build with CMake or Bash | [Optional recipes](docs/recipes.md) (`new.py --with-recipes`) |
+| Debug with Split DWARF or collect Clang and GCC coverage | [Debug information and coverage](docs/instrumentation.md) |
 | Choose a link style or deploy shared libraries | [Linking and deployment](docs/linking.md) |
 | Build a single file, set up an editor, run checks or investigate a rebuild | [Developer tools](docs/tools.md) |
 | Integrate Prelude, Rust or custom Starlark rules, or try GCC | [Interoperability and extensions](docs/extensions.md) (`new.py --with-gcc` for GCC) |

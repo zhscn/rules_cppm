@@ -60,6 +60,10 @@ def cpp_aliases(aliases = {}):
         "thinlto": config + "lto[thin]",
         "full_lto": config + "lto[full]",
         "no_lto": config + "lto[none]",
+        "coverage": config + "coverage[on]",
+        "no_coverage": config + "coverage[off]",
+        "split_dwarf": config + "split_dwarf[on]",
+        "no_split_dwarf": config + "split_dwarf[off]",
         "tests": config + "tests[on]",
         "no_tests": config + "tests[off]",
         "experimental_non_cascading": config + "non_cascading[on]",
@@ -84,18 +88,12 @@ def cpp_aliases(aliases = {}):
             result[name].extend(value if type(value) == "list" else [value])
     return struct(**result)
 
-def cpp_config(aliases = {}, defaults = [], format_config = "//buck/config:format", lint_config = "//buck/config:lint"):
+def cpp_config(aliases = {}, defaults = []):
     """Register presets and defaults only in the consuming workspace."""
     # Buck2 also evaluates the PACKAGE of a library loaded as a source cell.
     # Only the workspace root can register a configuration constructor.
     if get_cell_name() != get_root_cell_name() or get_base_path():
         return
-    # A nested source cell can inherit PACKAGE values. Resolve shared files
-    # here so a consuming package cannot reinterpret // as its own cell.
-    for key, label in [("format_config", format_config), ("lint_config", lint_config)]:
-        if label:
-            value = get_root_cell_name() + label if label.startswith("//") else label
-            write_package_value("rules_cpp." + key, value)
     presets = cpp_aliases(aliases)
     if defaults:
         # Package modifiers must contain fully qualified labels. Tag them at

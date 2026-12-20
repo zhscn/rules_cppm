@@ -20,11 +20,20 @@ subtarget when a tool specifically expects the archive.
 
 ## Cache local archives and executable links
 
-Buck2 can reuse a previous build after a source change is reverted. The
-module scan and compile actions inherit Buck2's default upload policy.
-Prelude separately controls uploads for static archives and executable
-links. Both uploads are off by default. To opt in, set the attributes on
-the targets that produce those outputs.
+A cached object lets Buck2 skip compilation when a source change is reverted.
+Reusing the archive or executable also saves the final archive or link step.
+Each action needs permission to upload its own output.
+
+| Local action | Upload policy |
+| --- | --- |
+| Module scan and compilation, including BMI output | Target `allow_cache_upload`, then the C++ compiler policy, then the Buck2 default |
+| `std` and `std.compat` compilation | C++ compiler policy, then the Buck2 default |
+| Module library archive | `archive_allow_cache_upload`, default `False` |
+| `std` and `std.compat` archives | Enabled on both standard library targets |
+| Module executable link | `allow_cache_upload`, default `False` |
+
+An explicit `False` overrides an enabled default. For example, to allow
+the following library and program to upload their local results, set
 
 ```python
 load("@rules_cpp//:defs.bzl", "cpp_module", "cpp_module_binary")
@@ -32,6 +41,7 @@ load("@rules_cpp//:defs.bzl", "cpp_module", "cpp_module_binary")
 cpp_module(
     name = "math",
     srcs = ["math.cppm"],
+    allow_cache_upload = True,
     archive_allow_cache_upload = True,
 )
 
@@ -68,7 +78,11 @@ cpp_module_binary(
 Use `executable_name` to change the binary filename while retaining the
 target label. Prelude handles `link_execution_preference` on both rules.
 The binary also accepts `link_preference` and `prefer_stripped_objects`.
-The library accepts `supports_stripping`. Both rules pass
+The library accepts `supports_stripping`. Prelude adds module objects via
+`extra_link_input` after processing its own objects. As a result,
+`[static][stripped]` and `[static-pic][stripped]` retain debug information
+in module objects. For deployment, strip the final linked ELF file with
+the appropriate toolchain utility. Both rules pass
 `separate_debug_info` and `extra_dwp_flags` to Prelude. The selected
 toolchain and link mode determine which debug outputs are available.
 
@@ -83,6 +97,21 @@ Use `linker_flags` for a target's own link and `exported_linker_flags`
 for consumer requirements. Prefer a dependency on a library target when
 one exists. The [zlib example](../example/vendor/BUCK) publishes `-lz`
 for a library on the system search path.
+
+Both module rules accept `link_ordering`, `post_linker_flags` and
+`prefer_stripped_objects`. Use `post_linker_flags` for arguments that
+must follow link inputs. On a library, `exported_post_linker_flags`
+also reaches consumers and `local_linker_flags` applies to its own
+shared link. `binary_linker_flags` applies to the executable.
+`preferred_linkage`, `soname`, `link_whole` and exported link flags
+belong on libraries. Use `use_archive` and `archive_contents` on the
+library to select Prelude's object or archive handling.
+
+Prelude consumers can request `ThirdPartyBuildInfo` or build
+`//math:math[third-party-build]` for the library's native build tree.
+`UnixEnvInfo` exposes the program by target name to Unix environments.
+A consumer importing a named module still needs the module target in
+`deps` to obtain its compiler-specific BMI.
 
 ## Linking re-exported modules
 
@@ -137,6 +166,54 @@ the two shared libraries will also be installed together.
 Linking one static archive into multiple dynamic libraries can create
 separate copies of global state. Choose a single shared owner when
 those libraries must observe one process-wide instance.
+
+## Stage a library for delivery
+
+Use Prelude's `filegroup` to define the files a consumer receives. For
+example, a package in `sdk/` can expose a C ABI from `api.cppm` with
+`extern "C"` functions declared in `api.h`. Keep both libraries in the
+same directory so the shared library can find its private dependency.
+
+```python
+load("@rules_cpp//:defs.bzl", "cpp_module")
+
+cxx_library(name = "core", srcs = ["core.cc"], archive_contents = "normal")
+cpp_module(
+    name = "api",
+    srcs = ["api.cppm"],
+    deps = [":core"],
+    archive_contents = "normal",
+    link_style = "shared",
+    linker_flags = ["-Wl,-rpath,$ORIGIN"],
+)
+
+filegroup(
+    name = "deliver",
+    copy = True,
+    srcs = {
+        "include/sdk/api.h": "api.h",
+        "lib/libapi.a": ":api[static]",
+        "lib/libcore.a": ":core[static]",
+        "lib/libsdk_api.so": ":api[shared]",
+        "lib/libsdk_core.so": ":core[shared]",
+    },
+)
+```
+
+Build with `./buck2 build //sdk:deliver -m release -m no_lto --show-output`.
+A normal archive carries its members. Disabling LTO keeps compiler-specific
+intermediate code out of the shipped archives. Link static consumers with
+`-lapi -lcore` in that order. Link dynamic consumers with `-lsdk_api` and
+provide a search path from the executable to the installed library directory.
+Test the result outside the workspace.
+
+For larger header trees, `cxx_headers_bundle` collects transitive exported
+headers. Its directory contains symlinks, so dereference them when staging
+a portable package. For applications, Prelude's `DistInfo` exposes runtime
+files and shared dependencies. The project decides which files to install,
+strip or publish. A C++ consumer that imports a named module also needs
+[the interface sources](dependencies.md#external-module-sources) built
+with compatible settings.
 
 ## Binary compatibility
 

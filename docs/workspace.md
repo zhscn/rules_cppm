@@ -9,7 +9,7 @@ check the reported directory before changing any labels.
 | --- | --- |
 | [buck2](../buck2) | DotSlash pin for Buck2 and its bundled Prelude |
 | [.buckconfig](../.buckconfig) | Cells, aliases, execution platform and target platform selection |
-| [PACKAGE](../PACKAGE) | Default modifiers, project presets and shared check settings |
+| [PACKAGE](../PACKAGE) | Default modifiers and project presets |
 | [buck/config/](../buck/config/) | Project constraints, modifier aliases and configuration constructor |
 | [buck/toolchains/](../buck/toolchains/) | Project compiler, runtime and mapping from constraints to flags |
 | [buck/rules_cpp/](../buck/rules_cpp/) | Named module rules and build tools |
@@ -42,11 +42,11 @@ cmake = /opt/cmake/bin/cmake
 ninja = /usr/bin/ninja
 ```
 
+The starter includes `.clang-format` and `.clang-tidy` at the project root.
 Use the matching `clang-format` and `clang-tidy` binaries for
-[format and lint checks](tools.md#check-formatting). To install the optional
-[`cxx-check` command](tools.md), run `go install ./cmd/cxx-check` with
-Go 1.26 from the rules_cpp checkout and add the Go install directory to
-`PATH`.
+[format and lint checks](tools.md#optional-developer-tools). See the cmk
+[setup guide](https://github.com/zhscn/clangup/blob/main/docs/workflow.md#check-buck2-targets)
+for the external CLI.
 
 ### Using clangup on Linux
 
@@ -151,12 +151,24 @@ module_toolchain(name = "modules", prefix = "/opt/llvm")
 ```
 
 If the existing C++ toolchain consumes a directory artifact, pass the
-same label as `distribution` in place of `prefix`. The scanner, formatter
-and linter then use the LLVM tools from that directory.
+same label as `distribution` in place of `prefix`. The scanner and any [optional developer tools](tools.md#optional-developer-tools)
+then use the LLVM installation from that directory.
 
 This is enough to use the [module rules](modules.md#choosing-a-target)
 with the project's own platforms and configuration constructor.
-For modules that opt into inline tests, the example makes tests available
+For ordinary `cxx_test` and module inline tests, register the two Prelude
+test toolchains if the workspace does not already supply them. The Clang
+and GCC templates do this in [common.bzl](../buck/toolchains/common.bzl).
+
+```python
+load("@prelude//tests:test_toolchain.bzl", "noop_test_toolchain")
+load("@prelude//toolchains:remote_test_execution.bzl", "remote_test_execution_toolchain")
+
+noop_test_toolchain(name = "test", visibility = ["PUBLIC"])
+remote_test_execution_toolchain(name = "remote_test_execution", visibility = ["PUBLIC"])
+```
+
+The `module_toolchain` declaration above makes inline tests available
 on every platform. To limit them to a configuration, pass a list of
 project constraint values such as `test_constraints = [":stage[edit]"]`
 when registering the toolchain. Buck2 resolves the module's `tests`
@@ -177,7 +189,8 @@ load(":defs.bzl", "default_toolchains")
 default_toolchains()
 ```
 
-This registers `cxx`, `modules`, `genrule`, `python_bootstrap` and `doctor`. Merge
+This registers `cxx`, `modules`, `genrule`, `python_bootstrap`, `test`,
+`remote_test_execution` and `doctor`. Merge
 existing registrations so each label is defined once. If the workspace
 already has a configuration constructor, use the [project aliases](../buck/config/defs.bzl)
 in that constructor. Customize [presets and flags](configuration.md)
@@ -185,7 +198,7 @@ in the project directories.
 
 When a starter project is [used as a library](dependencies.md#import-a-library),
 Buck2 still evaluates its `PACKAGE`. The `cpp_config()` call registers
-presets, defaults and shared check settings only at the consuming
+presets and defaults only at the consuming
 workspace root. The library's `@rules_cpp` loads and toolchain
 dependencies use the cells selected there. Keep the consumer's rule API
 compatible with all library BUCK files.
@@ -219,7 +232,9 @@ with the complete directory from the desired version. Compare the launcher
 and toolchain interface with that checkout. Keep the project's `PACKAGE`,
 `buck/config/` and `buck/toolchains/` settings. Update any installed
 extensions (`buck/recipes/` and `buck/gcc_modules/`) from the same checkout.
-Compare their registrations in `buck/toolchains/BUCK` with the
+If using the template toolchains, keep [common.bzl](../buck/toolchains/common.bzl)
+in the toolchain package and check the [test registrations](#use-an-existing-clang-toolchain).
+Compare the extension registrations in `buck/toolchains/BUCK` with the
 [recipe](recipes.md#enable-recipes) and [GCC](extensions.md#gcc-backend)
 examples. Run the project's builds and tests.
 
@@ -289,8 +304,7 @@ allow_cache_uploads = True,
 ```
 
 The platform permits uploads. To also enable uploads for actions that
-leave the decision to Buck2, including module scans, compilation and
-standard library BMI generation, set the workspace default in
+leave the decision to Buck2, set the workspace default in
 `.buckconfig.local`:
 
 ```ini
@@ -300,8 +314,9 @@ default_allow_cache_upload = true
 
 This default affects other rules in the workspace too. Use a trusted
 cache and distinguish incompatible host environments in the execution
-platform properties. [Archive and link uploads](linking.md#cache-local-archives-and-executable-links)
-require separate target attributes.
+platform properties. Check the [policy for each module action](linking.md#cache-local-archives-and-executable-links)
+before changing the workspace default. Generated files follow the policy
+of the producing rule, such as Prelude's `genrule`.
 
 To verify reuse, build a target, change a module it imports, rebuild,
 then restore the source and build again. In `./buck2 log what-ran --format json`,

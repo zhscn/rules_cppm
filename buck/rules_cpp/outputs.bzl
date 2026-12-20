@@ -1,11 +1,11 @@
-"""Declare target outputs, checks and native providers during analysis."""
+"""Declare target outputs and native providers during analysis."""
 
-load(":checks.bzl", "checks", "declare_lints")
+load("@prelude//cxx:cxx_context.bzl", "get_cxx_toolchain_info")
 load(":modules.bzl", "plan_modules")
-load(":providers.bzl", "CppModuleInfo", "ModuleSources")
+load(":providers.bzl", "CppModuleInfo", "ModuleSourceNode", "ModuleSources")
 
 def _manifest(actions, graph, label, configuration, output):
-    nodes = dict(graph.traverse())
+    nodes = {node.label: node.manifest for node in graph.traverse()}
     actions.write_json(output, {
         "version": 1,
         "target": label,
@@ -27,11 +27,9 @@ _write_manifest = dynamic_actions(
 )
 
 def module_outputs(ctx, spec, children):
-    impact = ctx.actions.declare_output("impact.json")
     plan = ctx.actions.declare_output("graph.json")
-    outputs = {"impact": impact.as_output(), "plan": plan.as_output()}
-    # The standard library has no project sources. The source checker
-    # recognizes std and std.compat, so these edges need no placeholder.
+    outputs = {"plan": plan.as_output()}
+    # Standard library modules have no project sources.
     deps = []
     forward = []
     graphs = []
@@ -45,17 +43,23 @@ def module_outputs(ctx, spec, children):
         if export:
             forward.append(label)
     node = {"module": spec.owner, "sources": spec.sources, "deps": deps, "forward": forward}
-    graph = ctx.actions.tset(ModuleSources, value = (spec.label, node), children = graphs)
+    entry = ModuleSourceNode(label = spec.label, manifest = node, plan = plan)
+    graph = ctx.actions.tset(ModuleSources, value = entry, children = graphs)
     sources = ctx.actions.declare_output("module-sources.json", has_content_based_path = False)
     ctx.actions.dynamic_output_new(_write_manifest(
         graph = graph, label = spec.label, configuration = str(ctx.label), output = sources.as_output(),
     ))
     sub = {
-        "impact": [DefaultInfo(default_output = impact)],
         "plan": [DefaultInfo(default_output = plan)],
         "module-sources": [DefaultInfo(default_output = sources, other_outputs = [graph.project_as_args("files")])],
     }
     objects = []
+    gcno = []
+    if get_cxx_toolchain_info(ctx).gcno_files:
+        for path in spec.sources:
+            note = ctx.actions.declare_output("units/" + path + ".gcno", has_content_based_path = False)
+            outputs["gcno/" + path] = note.as_output()
+            gcno.append(note)
     bmi_suffix = ".gcm" if spec.gcc else ".pcm"
     for kind, suffix in [("flags", ".rsp"), ("object", ".o"), ("bmi", bmi_suffix), ("prepare", "/compile_commands.json")]:
         units = {}
@@ -76,21 +80,8 @@ def module_outputs(ctx, spec, children):
         )
         for path in spec.sources
     }
-    validations = []
-    if ctx.attrs.module_checker:
-        verdict = ctx.actions.declare_output("module-validation.json")
-        ctx.actions.run(
-            cmd_args(ctx.attrs.module_checker[RunInfo], "modules", "--advisory",
-                     "--validation-output", verdict.as_output(), sources, hidden = graph.project_as_args("files")),
-            category = "cpp_module_validation",
-            local_only = True,
-        )
-        validations.append(ValidationSpec(name = "cpp_modules", validation_result = verdict))
-        sub["module-check"] = [DefaultInfo(default_output = verdict)]
-    lints = declare_lints(ctx, spec, outputs)
     index = plan_modules(ctx, spec, children, outputs)
-    validations.extend(checks(ctx, spec, sub, outputs, lints))
     return struct(
         subtargets = sub, index = index, graph = graph,
-        objects = objects, flags = flags, validations = validations,
+        objects = objects, gcno = gcno, flags = flags,
     )

@@ -128,11 +128,6 @@ class Modules:
             [str(self.work / e["file"]) for e in db],
         )
         self.assertTrue(self.output(target + "[bmi][api/part.cppm]").is_file())
-        report = self.read(target + "[check-all]")
-        self.assertCountEqual(report["files"], ["client/core.cc"])
-        for action in self.actions():
-            self.assertNotIn("api/part.cppm", action)
-            self.assertNotIn("run/main.cc", action)
         self.write("client/part.in", "broken")
         self.buck2("build", target, error="generate")
         self.write(

@@ -65,6 +65,9 @@ class Interop:
     )
     def test_gcc(self):
         self.use_starter("--with-gcc")
+        self.write("plain/BUCK", 'cxx_test(name="smoke", srcs=["test.cc"])')
+        self.write("plain/test.cc", "int main() {}")
+        self.buck2("test", "//plain:smoke")
         self.assert_program("//app:app", 0)
         self.buck2("test", "//math:math-test")
         self.replace(

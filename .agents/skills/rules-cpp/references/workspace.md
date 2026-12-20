@@ -4,7 +4,7 @@
 
 先分清规则开发仓库和消费工程。开发仓库有 `new.py`、`tests/integration.py` 和 `buck/rules_cpp/`。本机常见位置是 `~/code/rules_cpp`，先确认存在。其他机器可使用用户选定版本的 [rules_cpp 源码](https://github.com/zhscn/rules_cpp)。消费工程使用自己的本地规则副本，修改开发仓库不会自动更新它。
 
-如果 `cmk new --help` 包含 `--buck2`，可以在已有工作区外直接运行 `cmk new demo --buck2`。cmk 下载并校验固定版本的模板，进入 `demo/` 后按下方步骤验证。需要使用当前检出的规则或可选组件时，直接调用 `new.py`。
+如果 `cmk new --help` 包含 `--buck2`，可以在已有工作区外直接运行 `cmk new demo --buck2`。cmk 下载并校验固定版本的模板，进入 `demo/` 后按下方步骤验证。需要使用当前检出的规则或可选组件时，直接调用 `new.py`。需要格式检查、lint 和 IDE 查询时，使用支持 Buck2 的 cmk。
 
 在开发仓库根目录执行以下命令，选择已有 Buck2 工作区以外的新目录或空目录，避免 Buck2 将外层目录识别为项目根目录。
 
@@ -42,7 +42,7 @@ ninja = /usr/bin/ninja
 | 位置 | 改什么 |
 | --- | --- |
 | `.buckconfig` | cell 路径、别名、bundled Prelude、执行平台和目标平台检测 |
-| 根 `PACKAGE` | `cpp_config()` 的默认配置、预设别名、可共享的格式和 lint 配置 |
+| 根 `PACKAGE` | `cpp_config()` 的默认配置和预设别名 |
 | `buck/config/` | 项目的约束、默认值、modifier 别名和配置构造器 |
 | `buck/toolchains/` | `BUCK` 注册工具链，`defs.bzl` 把项目约束映射到编译和链接参数 |
 | `buck/rules_cpp/` | 模块规则、工具链接口和工具脚本 |
@@ -55,7 +55,7 @@ ninja = /usr/bin/ninja
 
 GCC 扫描时通过配套的 `g++-mapper-server` 隔离工作区里的 `gcm.cache`。用 `./buck2 run toolchains//:doctor` 查看 `mapper` 路径。原地更换编译器或系统头文件后运行 `./buck2 clean`。BFD 报间接共享库缺失时，核对最终链接行和需要经 `exported_deps` 传递的库。
 
-默认新项目由 `buck/toolchains/BUCK` 加载同目录的 `default_toolchains()`，注册 Clang、模块工具、genrule 和供 `git_fetch` 使用的 `python_bootstrap`。修改预设和工具链时改项目里的 `buck/config/` 与 `buck/toolchains/`。升级规则时替换 `buck/rules_cpp/`，从同一版本更新已启用的 `buck/recipes/`、`buck/gcc_modules/`。保留项目的配置和工具链，核对启动器与各扩展的注册参数。
+默认新项目由 `buck/toolchains/BUCK` 加载同目录的 `default_toolchains()`，注册 Clang、模块工具、测试工具链、genrule 和供 `git_fetch` 使用的 `python_bootstrap`。修改预设和工具链时改项目里的 `buck/config/` 与 `buck/toolchains/`。升级规则时替换 `buck/rules_cpp/`，从同一版本更新已启用的 `buck/recipes/`、`buck/gcc_modules/`。保留项目的配置和工具链，核对启动器与各扩展的注册参数。模板工具链共用同目录的 `common.bzl`，同步模板时一并保留。
 
 接入已有项目时，保留现有平台和配置构造器。若项目已有 Prelude 的 Clang 工具链 `toolchains//:cxx`，在同一工具链包注册配套的模块工具即可。
 
@@ -65,11 +65,19 @@ load("@rules_cpp//:toolchain.bzl", "module_toolchain")
 module_toolchain(name = "modules", prefix = "/opt/llvm")
 ```
 
+需要普通或内联测试时，按[模板](https://github.com/zhscn/rules_cpp/blob/main/buck/toolchains/common.bzl)注册 `noop_test_toolchain(name = "test", ...)` 和 `remote_test_execution_toolchain(name = "remote_test_execution", ...)`。测试执行配置放在 `cpp_module` 的 `test_kwargs` 中。内联测试从项目根目录启动，复用库的对象和资源。模块目标用 `target_compatible_with` 声明需要同时满足的约束，测试还要满足工具链的测试条件。
+
+共享库的 `local_linker_flags` 只用于该库自身的链接。给测试程序补充链接参数时，在 `test_kwargs` 中设置 `linker_flags`、`post_linker_flags` 或 `binary_linker_flags`。前两项追加到模块自身及导出的同类参数之后。
+
 这里的 `prefix` 要和 C++ 编译器来自同一套 LLVM 安装。默认允许所有配置运行已声明的内联测试。要限制测试配置，传入项目的约束值，例如 `test_constraints = [":stage[edit]"]`。Buck2 在工具链分析前就要决定测试目标是否可用，所以该宏还声明了 `toolchains//:modules_tests` 供模块和测试程序共用。若要采用模板预设，连同 `buck/config/`、`buck/toolchains/` 与根 `PACKAGE` 一起接入。已有构造器可复用 `//buck/config:defs.bzl` 的 `cpp_aliases()`。
 
 作为源码库发布时，保留自己的根 `PACKAGE` 和独立开发配置。库的 `BUCK` 从 `@rules_cpp//:defs.bzl` 加载规则。项目被其他工作区作为 cell 引用时，`cpp_config()` 只在消费方的工作区根目录生效，库使用消费方提供的 `rules_cpp` 和 `toolchains`。接入方式见[依赖与链接](deps.md#跨仓库使用原生模块库)。
 
+Clang 和 GCC 模板都支持 `post_link_flags` 和 `link_ordering`。GCC 配合 BFD 默认用 `topological`。普通驱动保持 `supports_content_based_paths = False`，否则 Prelude 可能要求驱动支持额外的调试路径重写参数。
+
 ## 声明目标和源文件
+
+复用编译参数时，声明 Prelude 的 `cxx_flags`，在需要它的目标上写 `flags = [":common"]`。两类模块目标都支持 `resources`、`post_linker_flags` 和 `link_ordering`。`soname`、`preferred_linkage`、`link_whole` 和导出的链接参数放在库上。给可执行文件单独传参用 `binary_linker_flags`。
 
 下面是两个包各自的 `BUCK`。生产者默认按目标名确定主模块名，名称不同时显式传 `module`。
 
@@ -128,4 +136,4 @@ cpp_config(
 
 ## 本地执行与缓存
 
-只用缓存时，在执行平台中配置 `local_enabled = True`、`remote_enabled = False`、`remote_cache_enabled = True` 和 `allow_cache_uploads = True`。配置可信的缓存服务后，在 `.buckconfig.local` 的 `[buck2]` 下设置 `default_allow_cache_upload = true`，允许模块扫描、编译及标准库 BMI 等继承默认策略的动作上传结果。静态归档由 `cpp_module(archive_allow_cache_upload = True)` 单独开启，最终链接由 `cpp_module_binary(allow_cache_upload = True)` 单独开启。两个开关都只影响当前目标。恢复旧源码并构建后，用 `./buck2 log what-ran --format json` 核对 `reproducer.executor`。
+只用缓存时，在执行平台中配置 `local_enabled = True`、`remote_enabled = False`、`remote_cache_enabled = True` 和 `allow_cache_uploads = True`。配置可信的缓存服务后，在 `.buckconfig.local` 的 `[buck2]` 下设置 `default_allow_cache_upload = true`，允许模块扫描、编译及标准库 BMI 等继承默认策略的动作上传结果。模块扫描和编译先看目标的 `allow_cache_upload`，再看 C++ 编译器设置，最后才用工作区默认值。可执行文件的 `allow_cache_upload` 同时控制最终链接。模块库归档用 `archive_allow_cache_upload`，`std` 和 `std.compat` 已开启归档上传。生成头文件看对应的生成规则。恢复旧源码并构建后，用 `./buck2 log what-ran --format json` 核对 `reproducer.executor`。

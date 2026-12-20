@@ -56,6 +56,8 @@ Each gets its own dependency graph, including the standard library modules.
 | RTTI | `rtti` (default), `no_rtti` |
 | Link-time optimization | `no_lto`, `thin_lto` (also `thinlto`), `full_lto` |
 | Inline tests | `tests`, `no_tests` |
+| [Split DWARF](instrumentation.md#split-dwarf-with-clang) | `split_dwarf` (Clang), `no_split_dwarf` (default) |
+| [Coverage](instrumentation.md) | `coverage`, `no_coverage` (default) |
 
 ## Project defaults and aliases
 
@@ -189,6 +191,14 @@ time. Flag lists accept Buck2 `select()`. The default toolchain passes
 `-pthread` to compilation and linking. Set `link_style` for the project's
 default link strategy. Select [shared library deployment](linking.md#linux-shared-libraries)
 with `runtime_dependency_handling`.
+
+The Clang and GCC templates forward `post_link_flags` for trailing driver
+arguments and `link_ordering` for dependency order. GCC defaults to
+`topological` so BFD sees consumers before their archives. Clang leaves
+ordering to Prelude. Keep `supports_content_based_paths = False` with
+ordinary drivers. Enabling it can make Prelude request split-debug path
+rewriting from the linker driver, which requires a compatible wrapper.
+Module objects and BMI files retain their declared paths.
 
 ## Inspecting compiler arguments
 

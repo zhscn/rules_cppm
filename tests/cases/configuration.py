@@ -34,7 +34,7 @@ genrule(
             r"""
             set -eu
             mkdir -p "$1/bin"
-            for tool in clang clang++ clang-scan-deps llvm-ar llvm-nm llvm-ranlib clang-format clang-tidy; do
+            for tool in clang clang++ clang-scan-deps llvm-ar llvm-nm llvm-ranlib llvm-dwp; do
                 printf '#!/bin/sh\nexec "%s/bin/%s" "$@"\n' "@PREFIX@" "$tool" > "$1/bin/$tool"
                 chmod +x "$1/bin/$tool"
             done
@@ -73,12 +73,11 @@ genrule(
         self.assertEqual(report["scanner"], str(root / "bin/clang-scan-deps"))
         self.assertEqual(report["tools"]["archiver"], [str(root / "bin/llvm-ar")])
         self.assertEqual((self.output("//check:probe") / "version").read_text(), "41\n")
-        self.buck2("run", "//check:value[fmt]")
-        self.buck2("run", "//check:value[lint]")
         target = "//check:app"
         self.assert_program(target, 42)
         self.assert_program(target, 42)
         self.assertEqual(self.actions(), [])
+        self.output("//check:app[dwp]", "-m", "split_dwarf")
         # Only a sibling of bin/ changes. The driver's resource files are inputs too.
         self.write("buck/toolchains/version", "42")
         self.assert_program(target, 42)
@@ -434,6 +433,8 @@ genrule(
             "buck/toolchains/BUCK",
             """
             load("@prelude//toolchains:cxx.bzl", "system_cxx_toolchain")
+            load("@prelude//tests:test_toolchain.bzl", "noop_test_toolchain")
+            load("@prelude//toolchains:remote_test_execution.bzl", "remote_test_execution_toolchain")
             load("@prelude//toolchains:genrule.bzl", "system_genrule_toolchain")
             load("@prelude//toolchains:python.bzl", "system_python_bootstrap_toolchain")
             load("@rules_cpp//:toolchain.bzl", "module_toolchain")
@@ -442,6 +443,8 @@ genrule(
             platform(name="ship", constraint_values=[":stage[ship]"], visibility=["PUBLIC"])
             system_genrule_toolchain(name="genrule", visibility=["PUBLIC"])
             system_python_bootstrap_toolchain(name="python_bootstrap", visibility=["PUBLIC"])
+            noop_test_toolchain(name="test", visibility=["PUBLIC"])
+            remote_test_execution_toolchain(name="remote_test_execution", visibility=["PUBLIC"])
             prefix = read_root_config("rules_cpp", "llvm_prefix")
             system_cxx_toolchain(
                 name="cxx", compiler_type="clang",

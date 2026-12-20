@@ -57,7 +57,6 @@ constraint(
 constraint(name = "exceptions", default = "on", values = ["on", "off"], visibility = ["PUBLIC"])
 constraint(name = "rtti", default = "on", values = ["on", "off"], visibility = ["PUBLIC"])
 constraint(name = "tests", default = "on", values = ["on", "off"], visibility = ["PUBLIC"])
+constraint(name = "coverage", default = "off", values = ["on", "off"], visibility = ["PUBLIC"])
+constraint(name = "split_dwarf", default = "off", values = ["on", "off"], visibility = ["PUBLIC"])
 constraint(name = "non_cascading", default = "off", values = ["on", "off"], visibility = ["PUBLIC"])
-
-export_file(name = "format", src = ".clang-format", mode = "reference", visibility = ["PUBLIC"])
-export_file(name = "lint", src = ".clang-tidy", mode = "reference", visibility = ["PUBLIC"])

@@ -12,20 +12,24 @@ names = {
 }
 required = {
     "test_starter",
-    "test_starter_check_policy",
+    "test_prepare",
+    "test_unit_outputs",
+    "test_split_dwarf",
+    "test_clang_coverage",
     "test_prelude_compdb",
     "test_native_runtime",
     "test_inline_test_labels",
-    "test_report_inputs",
-    "test_ide_root_cell",
     "test_standard_module_visibility",
     "test_example",
     "test_module_cache_upload",
+    "test_standard_archive_cache",
+    "test_prelude_module_api",
     "test_module_link_modes",
     "test_reexported_module_link",
     "test_public_requirements",
     "test_prelude_header_diamond",
     "test_shared_inline_link",
+    "test_inline_link_flags",
     "test_pic_unrelated_shared_dep",
     "test_source_cell_diamond",
     "test_rust_ffi",
@@ -45,8 +49,6 @@ required = {
     "test_cmake_package",
     "test_cpp_recipe",
     "test_vendor_sources",
-    "test_check_bxl",
-    "test_fix_git_cell",
 }
 if required - names:
     raise SystemExit(f"Missing integration cases {sorted(required - names)}")

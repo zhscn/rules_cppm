@@ -6,9 +6,9 @@ load("@prelude//cxx:cxx_context.bzl", "get_cxx_toolchain_info")
 load(":artifacts.bzl", "CppModule", "gcc_mapper")
 load(":native.bzl", "library")
 load(":providers.bzl", "CppModuleInfo", "ModuleIndex")
-load(":toolchain.bzl", "compiler_flags")
+load(":toolchain.bzl", "compiler_flags", "module_cache_upload")
 
-def _compile(actions, gcc, name, command, deps, obj, bmi):
+def _compile(actions, gcc, name, command, deps, obj, bmi, gcno, allow_cache_upload):
     inputs = {}
     published = {}
     owners = {}
@@ -23,8 +23,11 @@ def _compile(actions, gcc, name, command, deps, obj, bmi):
     else:
         mappings = [cmd_args(artifact, format = "-fmodule-file=" + key + "={}") for key, artifact in inputs.items()]
         flags = cmd_args(mappings, cmd_args(bmi, format = "-fmodule-output={}"))
+    if gcno:
+        flags.add(cmd_args(hidden = gcno))
     actions.run(
         cmd_args(command, "--", flags, "-c", "-o", obj),
+        allow_cache_upload = allow_cache_upload,
         category = "cpp_std", identifier = name,
     )
     owner = "rules_cpp//:" + name
@@ -33,10 +36,12 @@ def _compile(actions, gcc, name, command, deps, obj, bmi):
     return [ModuleIndex(primaries = published, owners = owners)]
 
 _build = dynamic_actions(impl = _compile, attrs = {
+    "allow_cache_upload": dynattrs.value(bool | None),
     "gcc": dynattrs.value(bool),
     "name": dynattrs.value(str),
     "command": dynattrs.value(cmd_args),
     "deps": dynattrs.list(dynattrs.dynamic_value()),
+    "gcno": dynattrs.option(dynattrs.output()),
     "obj": dynattrs.output(),
     "bmi": dynattrs.output(),
 })
@@ -44,17 +49,21 @@ _build = dynamic_actions(impl = _compile, attrs = {
 def _impl(ctx):
     name = ctx.label.name
     obj = ctx.actions.declare_output(name + ".o", has_content_based_path = False)
-    compiler = get_cxx_toolchain_info(ctx).cxx_compiler_info
+    toolchain = get_cxx_toolchain_info(ctx)
+    gcno = ctx.actions.declare_output(name + ".gcno", has_content_based_path = False) if toolchain.gcno_files else None
+    compiler = toolchain.cxx_compiler_info
     gcc = compiler.compiler_type == "gcc"
     bmi = ctx.actions.declare_output(name + (".gcm" if gcc else ".pcm"), has_content_based_path = False)
     command = cmd_args("/usr/bin/python3", ctx.attrs._stdlib, compiler.compiler_type, name,
                        compiler.compiler, compiler_flags(compiler), "-fPIC")
     index = ctx.actions.dynamic_output_new(_build(
+        allow_cache_upload = module_cache_upload(ctx, compiler),
         gcc = gcc, name = name, command = command,
         deps = [dep[CppModuleInfo].index for dep in ctx.attrs.exported_deps],
+        gcno = gcno.as_output() if gcno else None,
         obj = obj.as_output(), bmi = bmi.as_output(),
     ))
-    return library(ctx, [obj]) + [CppModuleInfo(compiler = compiler.compiler_type, index = index)]
+    return library(ctx, [obj], gcno = [gcno] if gcno else []) + [CppModuleInfo(compiler = compiler.compiler_type, index = index)]
 
 standard_module = make_rule(library_spec, impl_override = _impl, extra_attrs = {
     "_stdlib": attrs.source(default = "rules_cpp//:stdlib.py"),

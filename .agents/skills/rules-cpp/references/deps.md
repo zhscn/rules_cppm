@@ -47,6 +47,9 @@ commit_hash = <full-commit-id>
 
 - 根项目为所有传递依赖选择版本。若 A、B 都导入 fmt，让两边的 `deps` 指向同一个 `fmt//:fmt`。两边使用不同 cell 名时，在根项目 `[cell_aliases]` 中写 `formatting = fmt`，保留同一个包路径和目标名。
 - 遇到 `duplicate provider of fmt`，检查两条依赖路径上的实际标签。两个独立 cell 即使固定到同一提交仍然提供两个目标。用 `./buck2 cquery 'filter("^fmt//", deps(//app:app))' -m release` 核对配置后的依赖，并用 [Prelude 的递归编译数据库](tools.md#bxl-与编辑器)检查两个导入者的 `-fmodule-file=fmt=...`。
+- 整个程序中每个模块名只选一个提供者。普通 `cxx_library` 可以引入链接依赖，但不会转发模块索引。遇到运行结果和导入接口不一致时，用 `cquery` 核对完整依赖图和最终链接顺序。
+- 交付传统库可用 `filegroup(copy = True)` 组合 `[static]`、`[shared]` 和公开头文件。静态库选择 `archive_contents = "normal"` 和 `-m release -m no_lto`。共享库逐层核对 SONAME 和 RUNPATH，移出工作区验证链接和运行。目录内嵌的符号链接需要展开。跨项目导入命名模块时优先交付接口源码。见[交付示例](https://github.com/zhscn/rules_cpp/blob/main/docs/linking.md#stage-a-library-for-delivery)。
+- 模块对象通过 `extra_link_input` 参与归档，`[static][stripped]` 仍可包含调试信息。需要剥离符号时，优先处理最终链接的 ELF 文件。
 - 同一个配置下的静态和动态链接可以复用模块 BMI。两个动态库各自链接同一静态归档仍可能各自保留全局状态。需要进程内共享状态时，为公共库选择 `preferred_linkage = "shared"`，由两边引用同一个动态库。
 
 ## 给上游库补充 BUCK 目标

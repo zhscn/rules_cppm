@@ -21,6 +21,8 @@ class Starter(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             dest = Path(tmp) / "native"
             new.create(dest)
+            for name in (".clang-format", ".clang-tidy"):
+                self.assertEqual((dest / name).read_bytes(), (new.ROOT / name).read_bytes())
             launcher = dest / "buck2"
             self.assertTrue(launcher.stat().st_mode & 0o111)
             self.assertEqual(launcher.read_bytes(), (new.ROOT / "buck2").read_bytes())
@@ -31,8 +33,6 @@ class Starter(unittest.TestCase):
             self.assertFalse((dest / "buck/recipes").exists())
             self.assertFalse((dest / "buck/gcc_modules").exists())
             self.assertFalse(list((dest / "buck/rules_cpp").glob("gcc.*")))
-            for config in (".clang-format", ".clang-tidy"):
-                self.assertTrue((dest / "buck/config" / config).is_file())
             for name in ("defs.bzl", "native.bzl", "toolchain.bzl"):
                 self.assertTrue((dest / "buck/rules_cpp" / name).is_file())
             for package in ("config", "toolchains"):
@@ -67,6 +67,8 @@ class Starter(unittest.TestCase):
             dest = Path(tmp) / "demo"
             new.create(dest, with_gcc=True)
             self.assertFalse((dest / "buck/recipes").exists())
-            self.assertIn("gcc_toolchains()", (dest / "buck/toolchains/BUCK").read_text())
+            self.assertIn(
+                "gcc_toolchains()", (dest / "buck/toolchains/BUCK").read_text()
+            )
             for name in ("BUCK", "defs.bzl"):
                 self.assertTrue((dest / "buck/gcc_modules" / name).is_file())

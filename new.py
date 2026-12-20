@@ -26,7 +26,13 @@ def create(destination, *, with_recipes=False, with_gcc=False):
         work = Path(tmp) / "project"
         work.mkdir()
         shutil.copy(ROOT / "buck2", work / "buck2")
-        for name in ("PACKAGE", ".gitignore", ".buckconfig"):
+        for name in (
+            "PACKAGE",
+            ".gitignore",
+            ".buckconfig",
+            ".clang-format",
+            ".clang-tidy",
+        ):
             shutil.copyfile(ROOT / name, work / name)
         for package in packages:
             shutil.copytree(

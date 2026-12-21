@@ -237,10 +237,11 @@ template aliases and fully qualified constraint labels.
   combines libc++, LLD, compiler-rt, and libgcc_s. `system_runtime` switches several
   settings together. `libstdcxx` changes only the standard library. Check system linker
   support for LTO and use `-m lld` or `-m no_lto` if needed.
-- `CxxToolchainInfo` from `toolchains//:cxx` supplies the compiler, archiver, and compile
-  and link arguments. Standard modules and `toolchains//:doctor` read it directly.
-  `toolchains//:modules` provides matching LLVM tool paths, the depfile processor,
-  incremental options, and runtime deployment policy.
+- `CxxToolchainInfo` from `toolchains//:cxx` supplies the compiler, archiver,
+  compile and link arguments, and runtime deployment policy (`runtime_dependency_handling`).
+  Standard modules and `toolchains//:doctor` read it directly.
+  `toolchains//:modules` provides the compiler installation root (`prefix` or `distribution`),
+  the depfile processor (`dep_processor`), and `experimental_non_cascading`.
 - Both templates apply configuration defaults, then `compile_flags`, then `c_flags` or
   `cxx_flags`. For example, `-m release` with `compile_flags = ["-O1"]` selects `-O1` on
   both backends. Put link arguments in `link_flags` and target-local warnings in

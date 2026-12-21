@@ -3,7 +3,8 @@
 `rules_cppm` adds C++ named modules to Buck2's bundled Prelude. The project
 chooses how to build each target. Dependencies describe what the target
 uses. The compiler decides whether it can load an imported binary module
-interface (BMI).
+interface (BMI). For exact rule attributes, subtargets, and providers, see
+the [Rule & Provider Reference](reference.md).
 
 **Adding an unrelated dependency must preserve the compilation semantics
 of existing targets.** This is the most useful test of a proposed change.
@@ -66,8 +67,9 @@ through an application. To change the language standard, runtime or ABI
 for a build, select the appropriate configured variant.
 An importer cannot renegotiate the flags of an already configured producer.
 
-For Clang, each configured module library compiles its units with `-fPIC`
-once. Static and shared links reuse the objects and BMIs. This trades the
+Each configured module library (`cxx_module` and `standard_module`, on both
+Clang and GCC) compiles its units with `-fPIC` once per configuration.
+Static and shared links reuse the objects and BMIs. This trades the
 option of a separate non-PIC module build for a single preprocessing
 environment. PIC can change predefined macros and therefore the import
 graph. Prelude still chooses the appropriate object variants for ordinary

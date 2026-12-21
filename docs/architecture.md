@@ -15,7 +15,7 @@ and the linker selected an implementation built with different macros.
 Would a project still need this feature if it used no named modules?
 If so, start with Prelude or the project's own configuration. For example,
 a test runner needs to link every object containing a registered case.
-The [cmk template](https://github.com/zhscn/clangup/tree/main/internal/cmk/buckproject/template/buck/testing)
+The [cmk template](https://github.com/zhscn/clangup/tree/main/buck2/template/buck/testing)
 uses Prelude's `cxx_test` and whole-archive linking for that purpose.
 The module rule only needs to supply the compiled objects and their
 native dependencies.

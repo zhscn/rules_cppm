@@ -69,4 +69,4 @@ python3 -m unittest discover -s tests
 ./tests/buck2 run //tests:consumer -c smoke.compiler=gcc
 ```
 
-项目配置、工具链、测试宏和完整集成测试在 clangup 的 `internal/cmk/buckproject/` 中维护。进入该目录，设置 `CMK_RULES_CPPM` 为规则仓库的绝对路径，`LLVM_PREFIX` 为 LLVM 安装目录。运行 `BUCK2="$PWD/template/buck2" python3 tests/ci.py`。GCC 用 `RULES_CPPM_GCC=1 BUCK2="$PWD/template/buck2" python3 tests/integration.py -k test_gcc`。修改模板后还要用 cmk 实际创建、构建和测试独立工程。
+项目配置、工具链、测试宏和完整集成测试在 clangup 的 `buck2/` 中维护。进入该目录，设置 `CMK_RULES_CPPM` 为规则仓库的绝对路径，`LLVM_PREFIX` 为 LLVM 安装目录。运行 `BUCK2="$PWD/template/buck2" python3 tests/ci.py`。GCC 用 `RULES_CPPM_GCC=1 BUCK2="$PWD/template/buck2" python3 tests/integration.py -k test_gcc`。修改模板后还要用 cmk 实际创建、构建和测试独立工程。

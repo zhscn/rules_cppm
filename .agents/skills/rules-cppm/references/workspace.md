@@ -61,7 +61,7 @@ load("@rules_cppm//:toolchain.bzl", "module_toolchain")
 module_toolchain(name = "modules", prefix = "/opt/llvm", visibility = ["PUBLIC"])
 ```
 
-需要普通或内联测试时，按[模板](https://github.com/zhscn/clangup/blob/main/internal/cmk/buckproject/template/buck/toolchains/common.bzl)注册 `noop_test_toolchain(name = "test", ...)` 和 `remote_test_execution_toolchain(name = "remote_test_execution", ...)`。工具链的 `prefix` 要和 C++ 编译器来自同一套 LLVM 安装。若要采用模板预设，连同 `buck/config/`、`buck/toolchains/` 与根 `PACKAGE` 一起接入。已有构造器可复用 `//buck/config:defs.bzl` 的 `cpp_aliases()`。
+需要普通或内联测试时，按[模板](https://github.com/zhscn/clangup/blob/main/buck2/template/buck/toolchains/common.bzl)注册 `noop_test_toolchain(name = "test", ...)` 和 `remote_test_execution_toolchain(name = "remote_test_execution", ...)`。工具链的 `prefix` 要和 C++ 编译器来自同一套 LLVM 安装。若要采用模板预设，连同 `buck/config/`、`buck/toolchains/` 与根 `PACKAGE` 一起接入。已有构造器可复用 `//buck/config:defs.bzl` 的 `cpp_aliases()`。
 
 项目按需复制 `buck/testing/`。在 `defs.bzl` 中让 `_ENABLED` 指向项目的约束值，默认是根项目的 `//buck/config:tests[on]`。内联测试在模块原有翻译单元里编译。测试专用的 `prebuilt_cxx_library` 用 `link_whole` 提取 `[static-pic]` 的全部成员，避免链接器略过只包含测试注册项的对象。Prelude 的 `cxx_test` 直接依赖这个归档目标和模块依赖，负责运行时文件和测试执行。用 `test_kwargs` 传入测试专用的 `deps`、`linker_flags`、`binary_linker_flags` 或执行环境。使用共享库时还要运行实际消费者，验证动态符号和加载路径。
 

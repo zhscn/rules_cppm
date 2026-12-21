@@ -7,7 +7,7 @@
 - 只有 `net` 的源码使用 `codec` 时，在 `net` 的 `deps` 声明它。编译器可能需要间接加载 `codec` 的 BMI。
 - 若 `app` 独立使用 `import codec;`，通常给 `app` 增加直接依赖。
 - 跨目标重导出时，在 `net` 接口写 `export import codec;`，同时在 `net` 的 BUCK 声明 `exported_deps = [":codec"]`。这样 `app` 只需依赖并导入 `net`。仅靠 C++ 重导出，调用方能看到声明，动态链接时却可能找不到 `codec` 的符号。验证时让应用调用由 `codec` 实现的非内联函数，分别跑静态和动态链接。
-- `visibility` 限制谁能引用目标。每个 `cpp_module` 只发布一个主模块，分区留在本目标内，`export import :part;` 无需额外的 BUCK 依赖。
+- `visibility` 限制谁能引用目标。每个 `cxx_module` 只发布一个主模块，分区留在本目标内，`export import :part;` 无需额外的 BUCK 依赖。
 - 私有相对路径头文件放在 `headers`，局部宏写在 `preprocessor_flags = ["-DLOCAL=1"]`。用 `cxx_library` 的 `raw_headers`、`public_include_directories`、`exported_headers` 和 `exported_preprocessor_flags` 提供头文件接口。让中间目标通过 `exported_deps` 转发这些要求。
 - `linker_flags` 用于本目标链接，`exported_linker_flags` 供消费者使用。静态库的私有依赖仍可能参与最终链接。
 
@@ -63,7 +63,7 @@ commit_hash = <full-commit-id>
 | Git 仓库 | `git_fetch` | 设置 `repo` 和完整 `rev`，用路径列表 `sub_targets = ["src/api.cppm", "include"]` 暴露文件和目录 |
 | 需要补丁的目录 | `genrule` | 在 `$OUT` 下处理副本，用 `outs` 字典声明补丁生效后的文件组 |
 
-例如 `git_fetch(name = "source", ...)` 可以为 `cpp_module` 提供 `srcs = [":source[src/api.cppm]"]`。用 `prebuilt_cxx_library(name = "headers", header_only = True, header_dirs = [":source[include]"])` 提供头文件目录，在模块上声明 `deps = [":headers"]`。整棵源码树可通过 `":source"` 传给构建脚本。`glob()` 在加载 BUCK 时运行，只能匹配已有的包内文件，无法匹配这些动作随后生成的文件。
+例如 `git_fetch(name = "source", ...)` 可以为 `cxx_module` 提供 `srcs = [":source[src/api.cppm]"]`。用 `prebuilt_cxx_library(name = "headers", header_only = True, header_dirs = [":source[include]"])` 提供头文件目录，在模块上声明 `deps = [":headers"]`。整棵源码树可通过 `":source"` 传给构建脚本。`glob()` 在加载 BUCK 时运行，只能匹配已有的包内文件，无法匹配这些动作随后生成的文件。
 
 以 fmt 12.2.1 为例，在 `vendor/fmt/BUCK` 声明两个翻译单元和公开头文件目录。应用使用 `deps = ["//vendor/fmt:fmt"]`，C++ 代码使用 `#include <fmt/format.h>`。
 
@@ -128,9 +128,9 @@ prebuilt_cxx_library(
 
 - 有多个构建变体时用 `select()` 选择匹配的产物。核对架构、标准库和 ABI 宏。参与共享链接的静态库要提供用 PIC 构建的 `static_pic_lib`。
 - 项目通过 `genrule` 生成 SDK 时，用 `outs` 分别声明头文件目录和库文件，再引用对应子目标。
-- SDK 提供模块接口源码时，用 `cpp_module` 在消费方配置下编译，确认库中没有重复的接口对象。
+- SDK 提供模块接口源码时，用 `cxx_module` 在消费方配置下编译，确认库中没有重复的接口对象。
 - 系统库可用 `cxx_library(name = "zlib", exported_linker_flags = ["-lz"])`。
 
 ## 链接
 
-可执行目标用 `link_style` 选择 `static`、`static_pic` 或 `shared`。库用 `preferred_linkage` 限制可选形式。通过 `[static]`、`[static-pic]`、`[shared]` 查看相应产物。每个配置中模块库固定以 PIC 编译，普通库的对象选择由 Prelude 处理。Clang 和 GCC 模板在 Prelude C++ 工具链上设置 `runtime_dependency_handling = "symlink"`，供 `cxx_binary`、`cpp_module_binary` 和 `cxx_test` 共用。单个目标可以覆盖。注册项目工具链时传 `None` 可沿用基础工具链的设置。检查共享库部署时用 `readelf -d` 查看每个文件的依赖和运行时搜索路径。可执行程序的 RUNPATH 只覆盖直接依赖。共享库还要加载同目录下的其他库时，可在该共享库上设置 `linker_flags = ["-Wl,-rpath,$ORIGIN"]`。
+可执行目标用 `link_style` 选择 `static`、`static_pic` 或 `shared`。库用 `preferred_linkage` 限制可选形式。通过 `[static]`、`[static-pic]`、`[shared]` 查看相应产物。每个配置中模块库固定以 PIC 编译，普通库的对象选择由 Prelude 处理。Clang 和 GCC 模板在 Prelude C++ 工具链上设置 `runtime_dependency_handling = "symlink"`，供 `cxx_binary`、`cxx_module_binary` 和 `cxx_test` 共用。单个目标可以覆盖。注册项目工具链时传 `None` 可沿用基础工具链的设置。检查共享库部署时用 `readelf -d` 查看每个文件的依赖和运行时搜索路径。可执行程序的 RUNPATH 只覆盖直接依赖。共享库还要加载同目录下的其他库时，可在该共享库上设置 `linker_flags = ["-Wl,-rpath,$ORIGIN"]`。

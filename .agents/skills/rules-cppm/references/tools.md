@@ -56,7 +56,7 @@ cmk impact //app:app
 
 - Clang 用 `./buck2 build //app:app '//app:app[dwp]' -m debug -m split_dwarf --show-output`。模板选用 single 模式，完整调试信息留在对象中，Prelude 调用同一套 LLVM 的 `llvm-dwp` 打包。用 `[debuginfo]` 检查原始对象，独立共享库用 `[shared][dwp]`。保持普通依赖的 thin archive 默认值。优化构建加 `-m no_lto`，保持对象路径固定。GCC 模板不支持该模式。
 - Clang 覆盖率先创建空目录 `profiles=$(mktemp -d)`，再运行 `./buck2 test //math:math -m debug -m coverage -- --env "LLVM_PROFILE_FILE=$profiles/%m-%p.profraw"`。用 `llvm-profdata merge -sparse` 合并原始数据，向 `llvm-cov` 提供同配置的测试程序及每个插桩共享库的 `-object` 参数。缺少共享库会漏报对应源码。
-- GCC 用 `-m coverage` 启用 gcov。构建 `'//math:math[gcno]'` 获取被测模块的编译记录。需要依赖的记录时查看相应的 `cpp_module_binary` 的 `[gcno]`。用 `GCOV_PREFIX` 隔离计数，按目录匹配同一次构建的 `.gcno` 与测试产生的 `.gcda`，再运行 `gcov -t`。
+- GCC 用 `-m coverage` 启用 gcov。构建 `'//math:math[gcno]'` 获取被测模块的编译记录。需要依赖的记录时查看相应的 `cxx_module_binary` 的 `[gcno]`。用 `GCOV_PREFIX` 隔离计数，按目录匹配同一次构建的 `.gcno` 与测试产生的 `.gcda`，再运行 `gcov -t`。
 - 两个模板都支持 `-m no_coverage` 和 `-m no_split_dwarf`。缓存命中的测试可能没有新计数。检查实际执行情况，远程测试要另行收集运行数据。
 
 ## 开发 rules_cppm

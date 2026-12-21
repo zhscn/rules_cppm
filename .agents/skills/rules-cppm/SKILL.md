@@ -11,7 +11,7 @@ description: 使用 Buck2 与 rules_cppm 创建、配置、构建、运行、测
 
 安装了支持 Buck2 的 cmk 时，可用 `cmk new demo --buck2` 创建独立工程。在可信工作区用 `cmk modules check //app:app -m release` 检查模块依赖和重导出。构建、运行和测试继续使用项目的 Buck2。
 
-优先用 Prelude 的 `cxx_library`、`cxx_binary` 和 `prebuilt_cxx_library`。一个命名模块和它的分区放进一个 `cpp_module`。显式传入 `srcs`，私有头文件用 `headers` 声明。源码与头文件列表都可以用项目自己的 `glob()`。导入模块的可执行目标用 `cpp_module_binary`。跨目标重导出模块时，将 `export import` 与 [`exported_deps`](references/deps.md#谁能使用这个依赖) 配套声明。写了 `import std;` 的目标要声明 `"rules_cppm//:std"`，`import std.compat;` 对应 `"rules_cppm//:std.compat"`。
+优先用 Prelude 的 `cxx_library`、`cxx_binary` 和 `prebuilt_cxx_library`。一个命名模块和它的分区放进一个 `cxx_module`。显式传入 `srcs`，私有头文件用 `headers` 声明。源码与头文件列表都可以用项目自己的 `glob()`。导入模块的可执行目标用 `cxx_module_binary`。跨目标重导出模块时，将 `export import` 与 [`exported_deps`](references/deps.md#谁能使用这个依赖) 配套声明。写了 `import std;` 的目标要声明 `"rules_cppm//:std"`，`import std.compat;` 对应 `"rules_cppm//:std.compat"`。
 
 统一在项目工具链设置标准库、ABI、RTTI 和异常选项。头文件要求的宏由所属 `cxx_library` 显式发布。遇到可选公开头文件，给消费者提供[表示功能是否启用的宏](references/deps.md#可选公开头文件)，新增文件时验证增量构建。`[plan]` 用来查导入边，编译参数以 `[compilation-database]` 和实际动作命令为准。
 
@@ -41,7 +41,7 @@ description: 使用 Buck2 与 rules_cppm 创建、配置、构建、运行、测
 ./buck2 test //math:math -m release -m tests
 ```
 
-用 `run` 执行程序，程序参数放在 `--` 之后，例如 `./buck2 run //app:app -m release -- --help`。用 `test` 选择实际注册测试的目标。核对用例数和失败信息，`NO TESTS RAN` 表示没有执行用例。已有测试通过 `cpp_module(tests = [":check"], ...)` 关联。模板内联测试从 `//buck/testing:defs.bzl` 加载 `tested_cpp_module`，用 `-m tests` 启用，通常用 `#ifdef CPP_TEST` 包住 `CPP_TEST_CASE`。普通 `cxx_test` 和内联测试都需要 `toolchains//:test` 和 `toolchains//:remote_test_execution`。模板已注册这两项。用 `test_kwargs = {"env": {"MODE": "strict"}}` 给内联测试传运行环境。先验证目标测试，再运行使用该库的程序，覆盖实际链接与运行时加载。
+用 `run` 执行程序，程序参数放在 `--` 之后，例如 `./buck2 run //app:app -m release -- --help`。用 `test` 选择实际注册测试的目标。核对用例数和失败信息，`NO TESTS RAN` 表示没有执行用例。已有测试通过 `cxx_module(tests = [":check"], ...)` 关联。模板内联测试从 `//buck/testing:defs.bzl` 加载 `tested_cxx_module`，用 `-m tests` 启用，通常用 `#ifdef CPP_TEST` 包住 `CPP_TEST_CASE`。普通 `cxx_test` 和内联测试都需要 `toolchains//:test` 和 `toolchains//:remote_test_execution`。模板已注册这两项。用 `test_kwargs = {"env": {"MODE": "strict"}}` 给内联测试传运行环境。先验证目标测试，再运行使用该库的程序，覆盖实际链接与运行时加载。
 
 模板预设中，`debug` 开启测试，`release` 关闭测试并启用 ThinLTO。`-m opt` 只改变编译模式。后一个 modifier 只覆盖它设置的约束。需要同时比较两个变体时可用 `./buck2 build //app:app '//app:app?no_rtti'`。添加项目别名、修改运行时或排查配置继承时查阅[工程与配置](references/workspace.md)。
 
@@ -66,7 +66,7 @@ description: 使用 Buck2 与 rules_cppm 创建、配置、构建、运行、测
 
 在规则开发仓库中，按任务查阅 `docs/`。`workspace.md` 和 `configuration.md` 说明接入与工具链，`modules.md` 和 `linking.md` 说明编译、链接与分发，`dependencies.md` 提供原生依赖示例，`tools.md`、`extensions.md` 和 `development.md` 分别介绍开发工具、规则扩展与测试。消费工程通常只复制规则目录，先核对所用版本。
 
-- 新建工程、接入现有工作区、定义 `cpp_module`、`cpp_module_binary`、Prelude 原生目标及生成文件时，查阅[工程与配置](references/workspace.md)。
+- 新建工程、接入现有工作区、定义 `cxx_module`、`cxx_module_binary`、Prelude 原生目标及生成文件时，查阅[工程与配置](references/workspace.md)。
 - 接入原生库、处理菱形依赖、适配第三方构建或调整链接时，查阅[依赖与链接](references/deps.md)。先看上游是否已有可用的 BUCK 目标。自行适配时用 Prelude 的 `http_archive`、`git_fetch` 或 `extract_archive` 获取源码，补丁交给 `genrule`。已有 SDK 用 `prebuilt_cxx_library` 声明头文件和库文件。
 - 调查构建失败或增量行为时，记录配置、失败动作和首条有效诊断。先用 `./buck2 log what-ran --skip-cache-hits` 保留相关调用的执行信息，之后再发起其他构建。区分扫描、编译、归档、链接和运行时错误。修改规则自身时参照[开发与回归测试](references/tools.md#开发-rules_cppm)。
 - 验证时说明测试了哪些目标和配置。区分已生成的报告、确实执行的测试和未验证的外部环境。

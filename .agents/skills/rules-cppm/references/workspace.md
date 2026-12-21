@@ -2,7 +2,7 @@
 
 ## 创建和接入
 
-[rules_cppm](https://github.com/zhscn/rules_cppm) 的 `rules/` 提供模块规则。cmk 内置项目模板，创建工程时用 Git 获取规则并复制到 `buck/rules_cppm/`。默认选择最新稳定标签，固定版本可用 `--buck2=v0.4.0`。项目创建后直接用 Buck2 构建。
+[rules_cppm](https://github.com/zhscn/rules_cppm) 的 `rules/` 提供模块规则。cmk 内置项目模板，创建工程时用 Git 获取规则并复制到 `buck/rules_cppm/`。默认选择最新稳定标签，固定版本可用 `--buck2=v0.5.0`。项目创建后直接用 Buck2 构建。
 
 在已有 Buck2 工作区外选择新目录。Clang 工程使用下列命令，GCC 工程在创建时加 `--gcc`。
 
@@ -47,7 +47,7 @@ llvm_prefix = /opt/llvm
 | 各包的 `BUCK` | 目标、源码、生成文件、依赖和可见性 |
 | 可选的 `vendor/<库名>/BUCK` | 固定第三方源码版本，声明本项目维护的构建目标与补丁 |
 
-使用 `cmk new demo --buck2 --gcc` 时，模板通过 `gcc_toolchains()` 为 Prelude 和模块注册同一套 GCC 16 工具链。GCC 沿用 `cpp_module`、`cpp_module_binary`、`cxx_library` 和显式的 `rules_cppm//:std`、`rules_cppm//:std.compat` 依赖。把 libstdc++ ABI 宏统一放到工具链的 `cxx_flags`。用 `g++ -print-file-name=libstdc++.modules.json` 核对模块源码，未被导入的分区也会生成 `.gcm`。GCC 不提供 clang-tidy 检查。
+使用 `cmk new demo --buck2 --gcc` 时，模板通过 `gcc_toolchains()` 为 Prelude 和模块注册同一套 GCC 16 工具链。GCC 沿用 `cxx_module`、`cxx_module_binary`、`cxx_library` 和显式的 `rules_cppm//:std`、`rules_cppm//:std.compat` 依赖。把 libstdc++ ABI 宏统一放到工具链的 `cxx_flags`。用 `g++ -print-file-name=libstdc++.modules.json` 核对模块源码，未被导入的分区也会生成 `.gcm`。GCC 不提供 clang-tidy 检查。
 
 GCC 扫描时通过配套的 `g++-mapper-server` 隔离工作区里的 `gcm.cache`。用 `./buck2 run toolchains//:doctor` 查看 `mapper` 路径。GCC 的 `scanner` 与编译器相同。两个模板的 `mode` 都显示实际编译模式。原地更换编译器或系统头文件后运行 `./buck2 clean`。BFD 报间接共享库缺失时，核对最终链接行和需要经 `exported_deps` 传递的库。
 
@@ -77,9 +77,9 @@ Clang 和 GCC 模板都支持 `post_link_flags` 和 `link_ordering`。GCC 配合
 
 ```python
 # math/BUCK
-load("//buck/testing:defs.bzl", "tested_cpp_module")
+load("//buck/testing:defs.bzl", "tested_cxx_module")
 
-tested_cpp_module(
+tested_cxx_module(
     name = "math",
     srcs = glob(["**/*.cppm", "**/*.cc"]),
     headers = glob(["**/*.h", "**/*.hpp"]),
@@ -89,21 +89,21 @@ tested_cpp_module(
 
 ```python
 # app/BUCK
-load("@rules_cppm//:defs.bzl", "cpp_module_binary")
+load("@rules_cppm//:defs.bzl", "cxx_module_binary")
 
-cpp_module_binary(
+cxx_module_binary(
     name = "app",
     srcs = ["main.cc"],
     deps = ["//math:math"],
 )
 ```
 
-- `cpp_module` 的 `module` 默认为目标名。主接口、分区和实现放在一起。多个模块拆成独立目标。`cpp_module_binary` 用于导入模块的可执行文件。
+- `cxx_module` 的 `module` 默认为目标名。主接口、分区和实现放在一起。多个模块拆成独立目标。`cxx_module_binary` 用于导入模块的可执行文件。
 - 模块规则要求声明 `srcs`，`headers` 默认为空。模板用 `glob()` 匹配源码与私有头文件。使用其他后缀时调整匹配模式，多个目标共用同一包时分别列出文件。多输出生成器可用 `srcs = [":generate[api]", "impl.cc"]`。
 - 接口直接导入实现分区时，构建图仍会提供 BMI。用 `cmk modules check` 检查这种导入，避免调用方使用模板时缺少可达声明。
 - 接口重导出其他目标提供的模块时，同步声明 [`exported_deps`](deps.md#谁能使用这个依赖)，让应用在动态链接时能找到该模块的实现。
 - 显式为 `import std;` 声明 `deps = ["rules_cppm//:std"]`。`rules_cppm//:std.compat` 也会转发 `std`。普通库和头文件依赖见[依赖与链接](deps.md)。
-- 使用 `tested_cpp_module` 时，启用测试的配置会为模块生成 `<name>-test`。测试目标继承模块的 `modifiers` 和 `labels`，用 `--include fast` 或 `--exclude fast` 选择带有 `fast` 标签的测试程序。用 `./buck2 test //math:math` 执行并检查实际运行的用例数。比较构建和测试时传入相同的 `-m` 选项，必要时用 `cquery` 核对测试程序及其依赖的配置。
+- 使用 `tested_cxx_module` 时，启用测试的配置会为模块生成 `<name>-test`。测试目标继承模块的 `modifiers` 和 `labels`，用 `--include fast` 或 `--exclude fast` 选择带有 `fast` 标签的测试程序。用 `./buck2 test //math:math` 执行并检查实际运行的用例数。比较构建和测试时传入相同的 `-m` 选项，必要时用 `cquery` 核对测试程序及其依赖的配置。
 
 ## 配置与变体
 

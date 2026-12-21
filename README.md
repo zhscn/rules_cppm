@@ -30,10 +30,10 @@ For `import std;` or `import std.compat;`, add `rules_cppm//:std` or
 `rules_cppm//:std.compat` to the importing target's dependencies.
 
 ```python
-load("@rules_cppm//:defs.bzl", "cpp_module", "cpp_module_binary")
+load("@rules_cppm//:defs.bzl", "cxx_module", "cxx_module_binary")
 
-cpp_module(name = "math", srcs = ["math.cppm", "square.cc"])
-cpp_module_binary(name = "app", srcs = ["main.cc"], deps = [":math"])
+cxx_module(name = "math", srcs = ["math.cppm", "square.cc"])
+cxx_module_binary(name = "app", srcs = ["main.cc"], deps = [":math"])
 ```
 
 Use Prelude's `cxx_library`, `cxx_binary` and `cxx_test` for ordinary C++.
@@ -44,7 +44,7 @@ between the module graph and Prelude's native link graph.
 
 [cmk](https://github.com/zhscn/clangup) provides the project template,
 compiler presets, inline tests and developer tools. With a cmk build that
-supports rules_cppm, run `cmk new demo --buck2=v0.4.0` or add `--gcc` for
+supports rules_cppm, run `cmk new demo --buck2=v0.5.0` or add `--gcc` for
 GCC 16. The resulting workspace builds independently using its own Buck2
 launcher, configuration and local copy of the rules.
 

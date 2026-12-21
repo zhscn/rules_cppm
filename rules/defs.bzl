@@ -28,7 +28,7 @@ def _inputs(srcs, headers, options, specific):
     options["unit_headers"] = headers
     return options
 
-def cpp_module(name, srcs, module = None, headers = [], deps = [], exported_deps = [], tests = [], **kwargs):
+def cxx_module(name, srcs, module = None, headers = [], deps = [], exported_deps = [], tests = [], **kwargs):
     """Compile one primary interface with its partitions and implementations."""
     module_library(
         name = name,
@@ -39,7 +39,7 @@ def cpp_module(name, srcs, module = None, headers = [], deps = [], exported_deps
         **_inputs(srcs, headers, kwargs, _LIBRARY)
     )
 
-def cpp_module_binary(name, srcs, headers = [], deps = [], **kwargs):
+def cxx_module_binary(name, srcs, headers = [], deps = [], **kwargs):
     """Scan and compile importers, then link them using Prelude's cxx_binary."""
     module_binary(
         name = name, deps = deps,

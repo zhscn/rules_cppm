@@ -124,7 +124,7 @@ cpp_config(
 `./buck2 build //app:app -m production` 选择发布策略并关闭 RTTI。`./buck2 test //math:math -m ci` 选择带 ASan 的调试测试。自定义别名可组合模板别名和完整约束标签。
 
 - 直接请求目标时，根和子包的默认值、目标 modifier、命令行 modifier 依次生效。普通依赖继承消费方的配置。子包设为 Release，单独构建这个包可能得到 Release，Debug 程序依赖它时仍可得到 Debug。确实需要固定依赖配置时考虑 transition。
-- 普通库由 Prelude 按链接需求选择对象。Clang 模块提供方在每个配置内统一使用 PIC。默认预设 `debug` 同时选择调试加固、关闭 LTO、启用测试。`release` 选择 `opt`、快速加固、ThinLTO 并关闭测试。临时覆盖时将 `-m tests`、`-m no_lto` 等写在预设后。
+- 普通库由 Prelude 按链接需求选择对象。Clang 模块提供方在每个配置内统一使用 PIC。默认预设 `debug` 同时选择调试加固、关闭 LTO、启用测试。`release` 选择 `opt`、快速加固并关闭测试。Clang 在该预设下使用 ThinLTO，GCC 将 `thin_lto` 和 `full_lto` 都映射为 `-flto`。临时覆盖时将 `-m tests`、`-m no_lto` 等写在预设后。
 - 模板工具链默认使用 C++23。切换到 C++26 时，给已有的 `default_toolchains` 调用添加 `standard = "26"`，保留其他注册参数。默认 `llvm_runtime` 组合 libc++、LLD、compiler-rt 和 libgcc_s。`system_runtime` 同时切换多个设置，`libstdcxx` 仅切换标准库。选择系统链接器时检查 LTO 支持，必要时显式选择 `-m lld` 或 `-m no_lto`。
 - `toolchains//:cxx` 的 `CxxToolchainInfo` 提供编译器、归档工具和编译链接参数。标准库模块和 `toolchains//:doctor` 直接读取它。`toolchains//:modules` 提供配套的 LLVM 工具路径、依赖文件处理程序、增量选项与运行时库部署策略。
 - Clang 和 GCC 模板先应用配置默认参数，再追加 `compile_flags`，最后追加 `c_flags` 或 `cxx_flags`。例如 `-m release` 加 `compile_flags = ["-O1"]` 时，两个后端都使用 `-O1`。链接参数放在 `link_flags`。局部警告选项放在目标的 `compiler_flags`。统一选择会影响二进制接口的选项，尤其是跨库传递的类型布局和标准库 ABI 宏。

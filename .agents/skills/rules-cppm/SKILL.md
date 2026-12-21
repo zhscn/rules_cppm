@@ -43,7 +43,7 @@ description: 使用 Buck2 与 rules_cppm 创建、配置、构建、运行、测
 
 用 `run` 执行程序，程序参数放在 `--` 之后，例如 `./buck2 run //app:app -m release -- --help`。用 `test` 选择实际注册测试的目标。核对用例数和失败信息，`NO TESTS RAN` 表示没有执行用例。已有测试通过 `cxx_module(tests = [":check"], ...)` 关联。模板内联测试从 `//buck/testing:defs.bzl` 加载 `tested_cxx_module`，用 `-m tests` 启用，通常用 `#ifdef CPP_TEST` 包住 `CPP_TEST_CASE`。普通 `cxx_test` 和内联测试都需要 `toolchains//:test` 和 `toolchains//:remote_test_execution`。模板已注册这两项。用 `test_kwargs = {"env": {"MODE": "strict"}}` 给内联测试传运行环境。先验证目标测试，再运行使用该库的程序，覆盖实际链接与运行时加载。
 
-模板预设中，`debug` 开启测试，`release` 关闭测试并启用 ThinLTO。`-m opt` 只改变编译模式。后一个 modifier 只覆盖它设置的约束。需要同时比较两个变体时可用 `./buck2 build //app:app '//app:app?no_rtti'`。添加项目别名、修改运行时或排查配置继承时查阅[工程与配置](references/workspace.md)。
+模板预设中，`debug` 开启测试，`release` 关闭测试，Clang 启用 ThinLTO，GCC 使用 `-flto`。`-m opt` 只改变编译模式。后一个 modifier 只覆盖它设置的约束。需要同时比较两个变体时可用 `./buck2 build //app:app '//app:app?no_rtti'`。添加项目别名、修改运行时或排查配置继承时查阅[工程与配置](references/workspace.md)。
 
 模板默认关闭覆盖率和 Split DWARF。用 `-m debug -m coverage` 运行插桩测试。Clang 用 `-m debug -m split_dwarf` 构建程序和 `[dwp]`。收集覆盖率和调试信息时保留相同配置，参见[调试与覆盖率](references/tools.md#调试与覆盖率)。
 
@@ -64,7 +64,7 @@ description: 使用 Buck2 与 rules_cppm 创建、配置、构建、运行、测
 
 ## 修改工程时
 
-在规则开发仓库中，按任务查阅 `docs/`。`workspace.md` 和 `configuration.md` 说明接入与工具链，`modules.md` 和 `linking.md` 说明编译、链接与分发，`dependencies.md` 提供原生依赖示例，`tools.md`、`extensions.md` 和 `development.md` 分别介绍开发工具、规则扩展与测试。消费工程通常只复制规则目录，先核对所用版本。
+消费工程通常只复制规则目录，先核对所用版本。修改模块扫描、导入可见性和 BMI 调度时，查阅 [rules_cppm 架构说明](https://github.com/zhscn/rules_cppm/blob/main/docs/architecture.md)。如果去掉命名模块仍然需要这项能力，先检查 Prelude 和项目配置。工具链预设、内联测试和开发命令见 [clangup 的 Buck2 项目指南](https://github.com/zhscn/clangup/tree/main/docs/buck2)，跨仓库测试见[模板开发指南](https://github.com/zhscn/clangup/blob/main/docs/buck2/development.md)。
 
 - 新建工程、接入现有工作区、定义 `cxx_module`、`cxx_module_binary`、Prelude 原生目标及生成文件时，查阅[工程与配置](references/workspace.md)。
 - 接入原生库、处理菱形依赖、适配第三方构建或调整链接时，查阅[依赖与链接](references/deps.md)。先看上游是否已有可用的 BUCK 目标。自行适配时用 Prelude 的 `http_archive`、`git_fetch` 或 `extract_archive` 获取源码，补丁交给 `genrule`。已有 SDK 用 `prebuilt_cxx_library` 声明头文件和库文件。

@@ -43,8 +43,8 @@ between the module graph and Prelude's native link graph.
 ## Start a project
 
 [cmk](https://github.com/zhscn/clangup) provides the project template,
-compiler presets, inline tests and developer tools. With a cmk build that
-supports rules_cppm, run `cmk new demo --buck2=v0.5.0` or add `--gcc` for
+compiler presets, inline tests and developer tools. With cmk 0.10.0 or later,
+run `cmk new demo --buck2=v0.5.0` or add `--gcc` for
 GCC 16. The resulting workspace builds independently using its own Buck2
 launcher, configuration and local copy of the rules.
 

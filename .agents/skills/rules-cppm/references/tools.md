@@ -39,7 +39,7 @@ cmk impact //app:app
 
 1. **目标或属性不存在**。核对当前 cell、包边界、BUCK 的 `load` 位置和规则版本。用 `targets` 找标签，用 `uquery` 查 owner。只有需要看到配置结果时才用同一组 `-m` 执行 `cquery`。
 2. **同一库表现不同**。比较 `./buck2 cquery //math:math` 和 `./buck2 cquery 'deps(//app:app, 1)'` 中该库的配置标识，再对照对应根目标的编译数据库。不要只看包内默认值。
-3. **扫描、编译或 BMI 失败**。用 `[plan]` 的 `imports`、`providers`、`inputs` 和 `reason` 核对依赖边、可见性和 BMI 生成决策。Clang 在加载 BMI 时诊断配置冲突。在 Prelude 导出的递归编译数据库中对比提供者和导入者的完整参数，检查目标局部选项、继承的预处理宏和项目配置。`toolchains//:doctor` 显示工具链选项，标准库模块的命令可通过 `./buck2 log what-ran` 查看。
+3. **扫描、编译或 BMI 失败**。用 `[plan]` 的 `imports`、`providers`、`inputs` 和 `reason` 核对依赖边、可见性和 BMI 生成决策。没有导入者的实现分区在 Clang 下只生成对象文件，`reason` 为 `unused-partition`。GCC 还会生成 `.gcm`，`reason` 为 `gcc-partition`。Clang 在加载 BMI 时诊断配置冲突。在 Prelude 导出的递归编译数据库中对比提供者和导入者的完整参数，检查目标局部选项、继承的预处理宏和项目配置。`toolchains//:doctor` 显示工具链选项，标准库模块的命令可通过 `./buck2 log what-ran` 查看。
 4. **链接或运行失败**。检查提供符号的对象和归档是否进入最终链接，是否混入另一份实现，以及部署目录里是否存在实际加载的共享库。若应用通过 `export import` 调用另一模块的函数，核对中间目标的 [`exported_deps`](deps.md#谁能使用这个依赖)。
 5. **增量行为异常**。`./buck2 aquery 'deps(//app:app)'` 查询动作图，`cmk impact` 显示潜在传播路径。用两次相同目标及配置的 Build ID 检查实际执行与产物差异。
 

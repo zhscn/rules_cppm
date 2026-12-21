@@ -12,6 +12,19 @@ and the linker selected an implementation built with different macros.
 
 ## Where a change belongs
 
+Would a project still need this feature if it used no named modules?
+If so, start with Prelude or the project's own configuration. For example,
+a test runner needs to link every object containing a registered case.
+The [cmk template](https://github.com/zhscn/clangup/tree/main/internal/cmk/buckproject/template/buck/testing)
+uses Prelude's `cxx_test` and whole-archive linking for that purpose.
+The module rule only needs to supply the compiled objects and their
+native dependencies.
+
+Keep the decisions that depend on discovered imports in the rule cell.
+An implementation partition illustrates the boundary. The project selects
+the compiler, the scanner identifies importers and the module planner
+decides which compiler outputs to request.
+
 | Decision | Owner |
 | --- | --- |
 | Which files belong to a target | Project BUCK files supply `srcs` and private `headers` as lists, globs or generated targets |
@@ -105,8 +118,11 @@ conditional imports, may only be known after running the scanner.
    supply the command used for both scanning and compilation.
 2. The [dynamic action](../rules/modules.bzl) reads P1689 scans
    and dependency indices. It resolves names, diagnoses conflicts and
-   schedules units in import order. An unimported implementation partition
-   needs only an object, even when its file ends in `.cppm`.
+   schedules units in import order. For an implementation partition with
+   no importers, [Clang emits only an object](../rules/compile.bzl), even
+   for a `.cppm` file. GCC also emits a compiled module interface (`.gcm`)
+   for every partition. The `[plan]` report records `unused-partition` for
+   the Clang case and `gcc-partition` for the GCC case.
 3. Prelude uses the resulting objects for native links. The testing template
    links the module's PIC archive into a separate test executable. Editor commands carry their generated
    sources and imported BMIs so a cold index can work before the final link.
@@ -129,8 +145,8 @@ affects that subtarget.
 
 The adapter also supplies single-DWARF objects through Prelude's external
 debug inputs and joins module coverage notes with `GcnoFilesInfo`. The
-project chooses compiler flags and tools. See debug information and
-coverage for the toolchain contract.
+project chooses compiler flags and tools. See the [debug and coverage guide](https://github.com/zhscn/clangup/blob/main/docs/buck2/instrumentation.md)
+for the toolchain contract.
 
 When extending this boundary, preserve one producer for each derived
 artifact across link styles. For example, stripping the same PIC object
@@ -167,7 +183,8 @@ action that uses it. Host headers and runtimes still affect compatibility.
 ## How to evaluate a change
 
 Start with a small graph that would give the wrong result if the proposed
-boundary were wrong. Run it with the cmk template integration suite
+boundary were wrong. Run it with the
+[cmk template integration suite](https://github.com/zhscn/clangup/blob/main/docs/buck2/development.md#run-the-test-suite)
 and check both program behavior and the actions Buck2 executed.
 
 | Change | Evidence to collect | Regression example |

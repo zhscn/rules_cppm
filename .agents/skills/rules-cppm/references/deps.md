@@ -1,19 +1,34 @@
-# 依赖与链接
+# Dependencies and linking
 
-## 谁能使用这个依赖
+## Who can use a dependency
 
-从真实的消费文件往回看。例如 `app` 导入 `net`，`net` 使用 `codec`。
+Work back from a real consumer. Suppose `app` imports `net` and `net` uses `codec`.
 
-- 只有 `net` 的源码使用 `codec` 时，在 `net` 的 `deps` 声明它。编译器可能需要间接加载 `codec` 的 BMI。
-- 若 `app` 独立使用 `import codec;`，通常给 `app` 增加直接依赖。
-- 跨目标重导出时，在 `net` 接口写 `export import codec;`，同时在 `net` 的 BUCK 声明 `exported_deps = [":codec"]`。这样 `app` 只需依赖并导入 `net`。仅靠 C++ 重导出，调用方能看到声明，动态链接时却可能找不到 `codec` 的符号。验证时让应用调用由 `codec` 实现的非内联函数，分别跑静态和动态链接。
-- `visibility` 限制谁能引用目标。每个 `cxx_module` 只发布一个主模块，分区留在本目标内，`export import :part;` 无需额外的 BUCK 依赖。
-- 私有相对路径头文件放在 `headers`，局部宏写在 `preprocessor_flags = ["-DLOCAL=1"]`。用 `cxx_library` 的 `raw_headers`、`public_include_directories`、`exported_headers` 和 `exported_preprocessor_flags` 提供头文件接口。让中间目标通过 `exported_deps` 转发这些要求。
-- `linker_flags` 用于本目标链接，`exported_linker_flags` 供消费者使用。静态库的私有依赖仍可能参与最终链接。
+- If only `net` uses `codec`, put it in the `deps` of `net`. The compiler may still need
+  to load the BMI of `codec` indirectly.
+- If `app` writes `import codec;` independently, usually add a direct dependency to `app`.
+- For a cross-target re-export, write `export import codec;` in the interface of `net` and
+  set `exported_deps = [":codec"]` on its BUCK target. Then `app` can depend on and import
+  only `net`. A C++ re-export alone can make declarations visible while leaving symbols
+  from `codec` unresolved in a shared link. Test both static and shared links with an
+  application that calls an out-of-line function defined in `codec`.
+- `visibility` controls who may reference a target. A `cxx_module` publishes one primary
+  module. Its partitions remain internal, so `export import :part;` needs no extra BUCK
+  dependency.
+- Put private relative-path headers in `headers` and local macros in
+  `preprocessor_flags = ["-DLOCAL=1"]`. Use `raw_headers`, `public_include_directories`,
+  `exported_headers`, and `exported_preprocessor_flags` on a `cxx_library` to publish a
+  header interface. Forward those requirements through intermediate targets with
+  `exported_deps`.
+- Use `linker_flags` for the target's own link and `exported_linker_flags` for consumers.
+  A static library's private dependencies can still participate in the final link.
 
-## 可选公开头文件
+## Optional public headers
 
-`__has_include` 首次探测不到文件时，depfile 没有这个路径。只把新文件加入依赖的 `raw_headers` 或 `exported_headers`，增量构建可能继续复用旧对象。让提供头文件的目标根据同一个条件声明文件与宏。
+When `__has_include` first probes a missing file, the depfile has no entry for that path.
+Adding the file to a dependency's `raw_headers` or `exported_headers` alone can leave
+incremental builds using stale objects. Have the header provider declare the file and a
+feature macro under the same condition.
 
 ```python
 optional = glob(["include/optional.h"])
@@ -25,11 +40,16 @@ cxx_library(
 )
 ```
 
-消费方用 `#if HAVE_OPTIONAL` 控制包含和导入。生成头文件用同一个 `select()` 条件选择生成目标和宏值。验证时依次新增、修改、删除文件，在同一配置下增量构建，并对照 `[plan]` 的导入列表和程序行为。
+Guard includes and imports with `#if HAVE_OPTIONAL` in the consumer. For generated
+headers, select the generator and macro value with the same `select()` condition. Add,
+edit, and remove the file in sequence. Rebuild incrementally in the same configuration
+after each step and compare the imports in `[plan]` with program behavior.
 
-## 跨仓库使用原生模块库
+## Consume a module library from another repository
 
-优先使用库随源码提供的公开目标。在消费方根目录的 `.buckconfig` 合并以下配置，保留已有 cell 和 bundled Prelude。将示例地址和提交替换为真实仓库和完整的 Git 提交号。
+Prefer the library's public targets shipped with its sources. Merge these settings into
+the consumer's root `.buckconfig`, preserving existing cells and the bundled Prelude.
+Replace the example URL and revision with the repository and full Git commit ID.
 
 ```ini
 [cells]
@@ -43,29 +63,65 @@ git_origin = https://example.org/team/calc.git
 commit_hash = <full-commit-id>
 ```
 
-库中原有的 `//math:math` 在消费方写成 `deps = ["calc//math:math"]`，C++ 中仍写 `import math;`。用 `./buck2 test calc//math:math -m debug` 和消费方的实际构建验证。直接构建或测试外部 cell 的目标时，在 `[parser] target_platform_detector_spec` 列表中添加 `target:calc//...->prelude//platforms:default`，或用 `--target-platforms` 指定项目的平台。需要本地修改时，仅保留 `[cells]` 的路径映射，在该位置放置工作树。
+Refer to the library's `//math:math` as `deps = ["calc//math:math"]` and keep
+`import math;` in C++. Run `./buck2 test calc//math:math -m debug` and build the actual
+consumer. To build or test an external cell directly, add
+`target:calc//...->prelude//platforms:default` to the
+`[parser] target_platform_detector_spec` list or pass the project platform with
+`--target-platforms`. For local edits, keep only the `[cells]` path mapping for that cell
+and put a worktree there.
 
-- 根项目为所有传递依赖选择版本。若 A、B 都导入 fmt，让两边的 `deps` 指向同一个 `fmt//:fmt`。两边使用不同 cell 名时，在根项目 `[cell_aliases]` 中写 `formatting = fmt`，保留同一个包路径和目标名。
-- 遇到 `duplicate provider of fmt`，检查两条依赖路径上的实际标签。两个独立 cell 即使固定到同一提交仍然提供两个目标。用 `./buck2 cquery 'filter("^fmt//", deps(//app:app))' -m release` 核对配置后的依赖，并用 [Prelude 的递归编译数据库](tools.md#bxl-与编辑器)检查两个导入者的 `-fmodule-file=fmt=...`。
-- 整个程序中每个模块名只选一个提供者。普通 `cxx_library` 可以引入链接依赖，但不会转发模块索引。遇到运行结果和导入接口不一致时，用 `cquery` 核对完整依赖图和最终链接顺序。
-- 交付传统库可用 `filegroup(copy = True)` 组合 `[static]`、`[shared]` 和公开头文件。静态库选择 `archive_contents = "normal"` 和 `-m release -m no_lto`。共享库逐层核对 SONAME 和 RUNPATH，移出工作区验证链接和运行。目录内嵌的符号链接需要展开。跨项目导入命名模块时优先交付接口源码。见[交付示例](https://github.com/zhscn/clangup/blob/main/docs/buck2/linking.md#stage-a-library-for-delivery)。
-- 模块对象通过 `extra_link_input` 参与归档，`[static][stripped]` 仍可包含调试信息。需要剥离符号时，优先处理最终链接的 ELF 文件。
-- 同一个配置下的静态和动态链接可以复用模块 BMI。两个动态库各自链接同一静态归档仍可能各自保留全局状态。需要进程内共享状态时，为公共库选择 `preferred_linkage = "shared"`，由两边引用同一个动态库。
+- The root project selects versions for all transitive dependencies. If A and B both
+  import fmt, point both sets of `deps` at `fmt//:fmt`. If they use different cell names,
+  add `formatting = fmt` under the root project's `[cell_aliases]` and keep the package
+  path and target name identical.
+- For `duplicate provider of fmt`, trace the actual labels on both paths. Independent
+  cells at the same commit still produce two targets. Inspect configured dependencies with
+  `./buck2 cquery 'filter("^fmt//", deps(//app:app))' -m release` and compare
+  `-fmodule-file=fmt=...` for both importers in
+  [Prelude's recursive compilation database](tools.md#bxl-and-editors).
+- Choose one provider per module name across the program. An ordinary `cxx_library` can
+  bring in link dependencies without forwarding the module index. If runtime behavior
+  disagrees with the imported interface, inspect the full graph with `cquery` and check
+  final link order.
+- To ship a traditional library, group `[static]`, `[shared]`, and public headers with
+  `filegroup(copy = True)`. Use `archive_contents = "normal"` and `-m release -m no_lto`
+  for a standalone static archive. Check SONAME and RUNPATH for each shared object.
+  Resolve nested symlinks and verify linking and execution outside the workspace. Prefer
+  distributing interface sources for named modules across projects. See the
+  [delivery example](https://github.com/zhscn/clangup/blob/main/docs/buck2/linking.md#stage-a-library-for-delivery).
+- Module objects enter archives through `extra_link_input`. Even `[static][stripped]` can
+  retain debug information. Prefer stripping the final linked ELF file when necessary.
+- Static and shared links can reuse module BMIs in one configuration. Two shared libraries
+  linking the same static archive can each keep their own global state. For process-wide
+  state, set `preferred_linkage = "shared"` on the common library and link both consumers
+  to that shared object.
 
-## 给上游库补充 BUCK 目标
+## Add BUCK targets for upstream libraries
 
-没有可直接使用的 BUCK 目标时，在 `vendor/<库名>/BUCK` 定义库，应用通过 `//vendor/<库名>:<目标名>` 引用。若其他项目已经依赖 `api//:api`，在根项目 `[cells]` 中设置 `api = vendor/api`，让所有调用方使用同一标签。需要单独构建或检查该目标时，在 `target_platform_detector_spec` 中为 `api` 注册平台。
+If upstream has no usable BUCK target, define the library in `vendor/<library>/BUCK` and
+refer to it as `//vendor/<library>:<target>`. If other projects already depend on
+`api//:api`, set `api = vendor/api` in the root project's `[cells]` so everyone uses one
+label. Register a platform for `api` in `target_platform_detector_spec` to build or
+inspect it directly.
 
-| 输入 | Prelude 规则 | 如何选取源码 |
+| Input | Prelude rule | Source selection |
 | --- | --- | --- |
-| 远程归档 | `http_archive` | 用 `urls`、`sha256` 和可选的 `strip_prefix` 固定输入，用 `sub_targets` 字典分组 |
-| 本地归档 | `extract_archive` | 设置 `src = "lib.tar.gz"`，分组方式同上。将本地文件纳入项目版本管理或单独验证其来源 |
-| Git 仓库 | `git_fetch` | 设置 `repo` 和完整 `rev`，用路径列表 `sub_targets = ["src/api.cppm", "include"]` 暴露文件和目录 |
-| 需要补丁的目录 | `genrule` | 在 `$OUT` 下处理副本，用 `outs` 字典声明补丁生效后的文件组 |
+| Remote archive | `http_archive` | Pin `urls`, `sha256`, and optional `strip_prefix`. Group files in a `sub_targets` dictionary. |
+| Local archive | `extract_archive` | Set `src = "lib.tar.gz"` and use the same grouping. Track the file in version control or verify its origin separately. |
+| Git repository | `git_fetch` | Set `repo` and the full `rev`. Expose files and directories with a path list such as `sub_targets = ["src/api.cppm", "include"]`. |
+| Directory requiring patches | `genrule` | Patch a copy under `$OUT` and declare the resulting groups in an `outs` dictionary. |
 
-例如 `git_fetch(name = "source", ...)` 可以为 `cxx_module` 提供 `srcs = [":source[src/api.cppm]"]`。用 `prebuilt_cxx_library(name = "headers", header_only = True, header_dirs = [":source[include]"])` 提供头文件目录，在模块上声明 `deps = [":headers"]`。整棵源码树可通过 `":source"` 传给构建脚本。`glob()` 在加载 BUCK 时运行，只能匹配已有的包内文件，无法匹配这些动作随后生成的文件。
+For example, `git_fetch(name = "source", ...)` can supply
+`srcs = [":source[src/api.cppm]"]` to `cxx_module`. Expose headers with
+`prebuilt_cxx_library(name = "headers", header_only = True, header_dirs = [":source[include]"])`
+and add `deps = [":headers"]` to the module. Pass `":source"` to a build script for the
+entire tree. `glob()` runs when Buck2 loads the BUCK file, so it sees existing package
+files only. Action outputs arrive later.
 
-以 fmt 12.2.1 为例，在 `vendor/fmt/BUCK` 声明两个翻译单元和公开头文件目录。应用使用 `deps = ["//vendor/fmt:fmt"]`，C++ 代码使用 `#include <fmt/format.h>`。
+For fmt 12.2.1, declare the two translation units and public header directory in
+`vendor/fmt/BUCK`. Set `deps = ["//vendor/fmt:fmt"]` on the application and write
+`#include <fmt/format.h>` in C++.
 
 ```python
 http_archive(
@@ -93,7 +149,9 @@ cxx_library(
 )
 ```
 
-需要补丁时，将上面的 `http_archive` 改名为 `upstream`，把文件分组移到以下 `genrule`。`cxx_library` 保持原样。在 BUCK 同级提交 `fix.patch`，路径相对于移除 `strip_prefix` 后的目录。
+To apply a patch, rename the `http_archive` above to `upstream` and move file grouping to
+the following `genrule`. Keep `cxx_library` unchanged. Commit `fix.patch` beside the BUCK
+file with paths relative to the tree after removing `strip_prefix`.
 
 ```python
 genrule(
@@ -110,11 +168,16 @@ genrule(
 )
 ```
 
-用 `./buck2 build //vendor/fmt:source --show-output` 检查源码树。固定目标和配置，修改补丁后重新构建应用，再用 `./buck2 log what-ran --skip-cache-hits` 确认补丁和受影响的编译动作重新执行，下载和解压未重复执行。
+Inspect the source tree with `./buck2 build //vendor/fmt:source --show-output`. Keep the
+target and configuration fixed, edit the patch, and rebuild the application. Use
+`./buck2 log what-ran --skip-cache-hits` to verify that the patch and affected
+compilations ran again while download and extraction stayed cached.
 
-## 预编译 SDK 和系统库
+## Prebuilt SDKs and system libraries
 
-如果依赖有自己的构建流程，由项目准备与目标配置匹配的 SDK。把头文件和库放在同一个包中，例如在 `vendor/codec/BUCK` 中声明：
+For a dependency with its own build process, prepare an SDK matching the target
+configuration. Keep headers and libraries in the same package, as in this
+`vendor/codec/BUCK` example.
 
 ```python
 prebuilt_cxx_library(
@@ -126,11 +189,27 @@ prebuilt_cxx_library(
 )
 ```
 
-- 有多个构建变体时用 `select()` 选择匹配的产物。核对架构、标准库和 ABI 宏。参与共享链接的静态库要提供用 PIC 构建的 `static_pic_lib`。
-- 项目通过 `genrule` 生成 SDK 时，用 `outs` 分别声明头文件目录和库文件，再引用对应子目标。
-- SDK 提供模块接口源码时，用 `cxx_module` 在消费方配置下编译，确认库中没有重复的接口对象。
-- 系统库可用 `cxx_library(name = "zlib", exported_linker_flags = ["-lz"])`。
+- Use `select()` for multiple variants. Check architecture, standard library, and ABI
+  macros. For static archives used in shared links, provide a PIC build in
+  `static_pic_lib`.
+- For an SDK produced by `genrule`, declare the header directory and library files
+  separately in `outs` and reference their subtargets.
+- If the SDK ships module interface sources, compile them with `cxx_module` in the
+  consumer configuration. Check the library for duplicate interface objects.
+- For system libraries, use a target such as
+  `cxx_library(name = "zlib", exported_linker_flags = ["-lz"])`.
 
-## 链接
+## Linking
 
-可执行目标用 `link_style` 选择 `static`、`static_pic` 或 `shared`。库用 `preferred_linkage` 限制可选形式。通过 `[static]`、`[static-pic]`、`[shared]` 查看相应产物。每个配置中模块库固定以 PIC 编译，普通库的对象选择由 Prelude 处理。Clang 和 GCC 模板在 Prelude C++ 工具链上设置 `runtime_dependency_handling = "symlink"`，供 `cxx_binary`、`cxx_module_binary` 和 `cxx_test` 共用。单个目标可以覆盖。注册项目工具链时传 `None` 可沿用基础工具链的设置。检查共享库部署时用 `readelf -d` 查看每个文件的依赖和运行时搜索路径。可执行程序的 RUNPATH 只覆盖直接依赖。共享库还要加载同目录下的其他库时，可在该共享库上设置 `linker_flags = ["-Wl,-rpath,$ORIGIN"]`。
+Executables select `static`, `static_pic`, or `shared` with `link_style`. Libraries
+restrict the choices with `preferred_linkage`. Inspect outputs through `[static]`,
+`[static-pic]`, and `[shared]`. Module libraries compile with PIC per configuration.
+Prelude selects object variants for ordinary libraries.
+
+Both compiler templates set `runtime_dependency_handling = "symlink"` on the Prelude C++
+toolchain for `cxx_binary`, `cxx_module_binary`, and `cxx_test`. Override it per target or
+pass `None` at toolchain registration to inherit the base setting.
+
+Inspect each file's dependencies and runtime paths with `readelf -d`. An executable's
+RUNPATH covers direct dependencies only. If a shared library loads siblings from its own
+directory, set `linker_flags = ["-Wl,-rpath,$ORIGIN"]` on that library.

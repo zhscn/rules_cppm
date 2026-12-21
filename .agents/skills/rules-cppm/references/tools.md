@@ -1,12 +1,22 @@
-# 检查、BXL 与排错
+# Checks, BXL, and troubleshooting
 
-## 检查与修复
+## Check and fix sources
 
-用 `cmk check --help` 确认本机版本支持 Buck2。cmk 自带 BXL 脚本，使用本地 Git bundle 为当前命令加载工具。无需向工程复制脚本或注册 cell。按 `BUCK2`、工程根目录下的 `./buck2`、PATH 的顺序选择 Buck2。
+Use `cmk check --help` to confirm local Buck2 support. cmk ships its own BXL scripts and
+loads them for each invocation through a local Git bundle. Leave project scripts and cell
+registrations unchanged. cmk looks for Buck2 in `BUCK2`, then the workspace's `./buck2`,
+then `PATH`.
 
-在 rules_cppm 工程中，普通 C++ 与模块目标都能参与检查。格式检查按手写文件执行，lint 需要 Clang 配置和头文件依赖跟踪。用 Buck2 标签时默认只读。
+In a rules_cppm workspace, checks cover ordinary C++ and module targets. Formatting
+operates on handwritten files. Lint needs a Clang configuration and header dependency
+tracking. Checks selected by Buck2 labels are read-only by default.
 
-从源码所在目录向上查找 `.clang-format` 或 `_clang-format`、`.clang-format-ignore` 和 `.clang-tidy`。模板在工程根目录提供共享配置。子目录要继承父级设置时，在格式配置中写 `BasedOnStyle: InheritParentConfig`，在 lint 配置中写 `InheritParentConfig: true`。若 clang-tidy 提示没有启用检查，先核对 `.clang-tidy` 中的 `Checks`。用目标标签控制范围，Buck2 工程无需添加 `cmk.yaml`。
+Search upward from each source directory for `.clang-format` or `_clang-format`,
+`.clang-format-ignore`, and `.clang-tidy`. The template supplies shared settings at the
+root. To inherit parent settings, use `BasedOnStyle: InheritParentConfig` for formatting
+and `InheritParentConfig: true` for lint. If clang-tidy has no enabled checks, inspect
+`Checks` in `.clang-tidy`. Select scope with target labels. Buck2 projects need no
+`cmk.yaml`.
 
 ```sh
 cmk fmt --diff //app:app //math:math
@@ -14,20 +24,39 @@ cmk lint --deps -m release //app:app
 cmk check --json --deps -m release //app:app
 ```
 
-退出码 0 表示无诊断，1 表示有待处理的问题，2 表示参数、工具执行或读取报告失败。若任务允许直接修复，先运行 `cmk lint --fix --deps -m release //app:app`，随后对允许修改的包运行 `cmk fmt --fix //app:app`，核对 diff 并复查。注意 `--deps` 也会扩大可编辑文件范围。不要复用编辑前的字节偏移或手工改写生成文件。
+Exit code 0 means clean, 1 indicates findings, and 2 means invalid arguments, tool
+failure, or a report error. When authorized to edit the dependencies, run
+`cmk lint --fix --deps -m release //app:app`. Then run `cmk fmt --fix //app:app` on
+permitted packages, inspect the diff, and recheck. Remember that `--deps` expands the
+editable scope. Discard stale byte offsets after edits and avoid editing generated files
+by hand.
 
-模块静态检查可用 `cmk modules check //app:app -m debug -m asan --strict-names`，按实际构建顺序传入 modifier。`--advisory` 提供依赖和可见性建议，`--json` 输出报告。省略目标时 cmk 会在 Buck2 工程中发现模块库和应用。混合工程请显式传入目标，目录参数会选择 CMake 布局检查。cmk 通过 BXL 读取 `ModuleCompilationInfo.graph`，只请求源码。生成源文件可能触发对应的生成规则。
+Check modules with `cmk modules check //app:app -m debug -m asan --strict-names`,
+preserving modifier order. Use `--advisory` for dependency and visibility recommendations
+and `--json` for reports. With no targets, cmk discovers module libraries and applications
+in the Buck2 workspace. In mixed projects, pass explicit targets. Directory arguments
+select CMake layout checks. cmk reads `ModuleCompilationInfo.graph` through BXL and
+requests only sources, which can run source generators.
 
-## BXL 与编辑器
+## BXL and editors
 
-`[compilation-database]` 和 `[full-compilation-database]` 都只列出当前模块目标的命令，路径以工作区为基准。索引整个应用时用 Prelude 的 BXL 命令，它会遍历配置后的依赖图，包含普通 C++ 目标、生成源文件和模块单元。把 `root` 换成工程的根 cell 名。命令输出数据库路径，Buck2 同时准备导入的 BMI。编译命令中的 `@文件` 可能嵌套引用其他响应文件，检查参数时按 `directory` 展开。
+Both `[compilation-database]` and `[full-compilation-database]` list commands only for the
+current module target, with paths relative to the workspace. For application indexing, use
+Prelude's BXL command to traverse the configured graph, including ordinary C++ targets,
+generated sources, and module units. Replace `root` with the root cell name. Buck2 prints
+the database path and prepares imported BMIs. Expand nested `@file` response files
+relative to each entry's `directory` when inspecting arguments.
 
 ```sh
 ./buck2 bxl prelude//cxx/tools/compilation_database.bxl:generate -m release -- \
   --targets root//app:app --recursive true
 ```
 
-`cmk prepare` 支持模块单元和普通 Prelude C++ 源文件。`cmk prepare --buck2` 按源文件路径查找唯一 owner。文件由多个目标共享或由规则生成时，给出目标和计划中的包内路径。命令输出单文件编译数据库的绝对路径。`cmk impact` 以 JSON 输出依赖图。
+`cmk prepare` supports module units and ordinary Prelude C++ sources. Use
+`cmk prepare --buck2` to find a unique owner by source path. For shared or generated
+files, supply the target and the package-relative path from the plan. The command prints
+the absolute path to a single-file compilation database. `cmk impact` prints the
+dependency graph as JSON.
 
 ```sh
 cmk prepare --buck2 app/main.cc
@@ -35,33 +64,76 @@ cmk prepare //app:app main.cc -m release
 cmk impact //app:app
 ```
 
-## 排查失败与重建
+## Diagnose failures and rebuilds
 
-1. **目标或属性不存在**。核对当前 cell、包边界、BUCK 的 `load` 位置和规则版本。用 `targets` 找标签，用 `uquery` 查 owner。只有需要看到配置结果时才用同一组 `-m` 执行 `cquery`。
-2. **同一库表现不同**。比较 `./buck2 cquery //math:math` 和 `./buck2 cquery 'deps(//app:app, 1)'` 中该库的配置标识，再对照对应根目标的编译数据库。不要只看包内默认值。
-3. **扫描、编译或 BMI 失败**。用 `[plan]` 的 `imports`、`providers`、`inputs` 和 `reason` 核对依赖边、可见性和 BMI 生成决策。没有导入者的实现分区在 Clang 下只生成对象文件，`reason` 为 `unused-partition`。GCC 还会生成 `.gcm`，`reason` 为 `gcc-partition`。Clang 在加载 BMI 时诊断配置冲突。在 Prelude 导出的递归编译数据库中对比提供者和导入者的完整参数，检查目标局部选项、继承的预处理宏和项目配置。`toolchains//:doctor` 显示工具链选项，标准库模块的命令可通过 `./buck2 log what-ran` 查看。
-4. **链接或运行失败**。检查提供符号的对象和归档是否进入最终链接，是否混入另一份实现，以及部署目录里是否存在实际加载的共享库。若应用通过 `export import` 调用另一模块的函数，核对中间目标的 [`exported_deps`](deps.md#谁能使用这个依赖)。
-5. **增量行为异常**。`./buck2 aquery 'deps(//app:app)'` 查询动作图，`cmk impact` 显示潜在传播路径。用两次相同目标及配置的 Build ID 检查实际执行与产物差异。
+1. **Missing target or attribute.** Check the current cell, package boundaries, BUCK
+   `load` paths, and rule version. Find labels with `targets` and file owners with
+   `uquery`. Use `cquery` with matching `-m` options for configured results.
+2. **Different behavior from the same library.** Compare its configuration IDs in
+   `./buck2 cquery //math:math` and `./buck2 cquery 'deps(//app:app, 1)'`. Check the
+   compilation database for each root target, since package defaults may differ from
+   consumer settings.
+3. **Scan, compilation, or BMI failure.** Inspect `imports`, `providers`, `inputs`, and
+   `reason` in `[plan]` for dependency edges, visibility, and BMI decisions. An unimported
+   implementation partition produces only an object with Clang (`unused-partition`). GCC
+   also emits a `.gcm` (`gcc-partition`). Clang diagnoses configuration conflicts when
+   loading a BMI. Compare the producer and importer commands in Prelude's recursive
+   compilation database, including local flags, inherited macros, and project settings.
+   Check toolchain options with `toolchains//:doctor` and standard module commands with
+   `./buck2 log what-ran`.
+4. **Link or runtime failure.** Check that the required objects and archives reach the
+   final link, look for duplicate implementations, and verify the shared libraries loaded
+   from the deployment directory. If an application calls another module through
+   `export import`, check the intermediate target's
+   [`exported_deps`](deps.md#who-can-use-a-dependency).
+5. **Unexpected incremental builds.** Inspect the action graph with
+   `./buck2 aquery 'deps(//app:app)'` and possible propagation paths with `cmk impact`.
+   Compare execution and outputs using two build IDs for the same target and
+   configuration.
 
 ```sh
 ./buck2 log what-ran --trace-id "$after" --skip-cache-hits
 ./buck2 log diff action-divergence --trace-id1 "$before" --trace-id2 "$after"
 ```
 
-执行动作和产物变化是两个问题。例如编辑注释可能触发扫描和编译，得到相同对象，链接就能复用。先找首个变化的输入和命令。切换 LLVM 时使用独立的版本目录并更新 `[rules_cppm] llvm_prefix`。如果原地替换了工具链、符号链接指向或系统头文件，保留诊断日志后运行 `./buck2 clean`。
+An action can run without changing its output. A comment edit may trigger scanning and
+recompilation, yet an identical object allows link reuse. Find the first changed input and
+command. When switching LLVM, use a separate versioned directory and update
+`[rules_cppm] llvm_prefix`. If a toolchain, symlink target, or system header changed in
+place, save diagnostic logs before running `./buck2 clean`.
 
-## 调试与覆盖率
+## Debugging and coverage
 
-以下命令适用于提供相应 modifier 的项目模板。从工作区根目录执行。完整示例见[调试与覆盖率文档](https://github.com/zhscn/clangup/blob/main/docs/buck2/instrumentation.md)。
+Run these commands from the workspace root with a template that provides the corresponding
+modifiers. See the
+[instrumentation guide](https://github.com/zhscn/clangup/blob/main/docs/buck2/instrumentation.md)
+for complete examples.
 
-- Clang 用 `./buck2 build //app:app '//app:app[dwp]' -m debug -m split_dwarf --show-output`。模板选用 single 模式，完整调试信息留在对象中，Prelude 调用同一套 LLVM 的 `llvm-dwp` 打包。用 `[debuginfo]` 检查原始对象，独立共享库用 `[shared][dwp]`。保持普通依赖的 thin archive 默认值。优化构建加 `-m no_lto`，保持对象路径固定。GCC 模板不支持该模式。
-- Clang 覆盖率先创建空目录 `profiles=$(mktemp -d)`，再运行 `./buck2 test //math:math -m debug -m coverage -- --env "LLVM_PROFILE_FILE=$profiles/%m-%p.profraw"`。用 `llvm-profdata merge -sparse` 合并原始数据，向 `llvm-cov` 提供同配置的测试程序及每个插桩共享库的 `-object` 参数。缺少共享库会漏报对应源码。
-- GCC 用 `-m coverage` 启用 gcov。构建 `'//math:math[gcno]'` 获取被测模块的编译记录。需要依赖的记录时查看相应的 `cxx_module_binary` 的 `[gcno]`。用 `GCOV_PREFIX` 隔离计数，按目录匹配同一次构建的 `.gcno` 与测试产生的 `.gcda`，再运行 `gcov -t`。
-- 两个模板都支持 `-m no_coverage` 和 `-m no_split_dwarf`。缓存命中的测试可能没有新计数。检查实际执行情况，远程测试要另行收集运行数据。
+- With Clang, run
+  `./buck2 build //app:app '//app:app[dwp]' -m debug -m split_dwarf --show-output`. The
+  template uses single mode to retain full debug data in objects. Prelude packages it with
+  the matching `llvm-dwp`. Inspect original objects through `[debuginfo]` and standalone
+  shared libraries through `[shared][dwp]`. Keep thin archives for ordinary dependencies.
+  Add `-m no_lto` for optimized builds and keep object paths stable. The GCC template does
+  not support this mode.
+- For Clang coverage, create an empty directory with `profiles=$(mktemp -d)` and run
+  `./buck2 test //math:math -m debug -m coverage -- --env "LLVM_PROFILE_FILE=$profiles/%m-%p.profraw"`.
+  Merge profiles with `llvm-profdata merge -sparse`. Give `llvm-cov` the test executable
+  from the same configuration and one `-object` argument per instrumented shared library.
+  Omitting a library excludes its sources from the report.
+- With GCC, enable gcov with `-m coverage`. Build `'//math:math[gcno]'` for the module's
+  coverage notes. Use the corresponding `cxx_module_binary` target's `[gcno]` for
+  dependency notes. Isolate counters with `GCOV_PREFIX`, pair each `.gcno` with the test's
+  `.gcda` by directory and build, then run `gcov -t`.
+- Both templates accept `-m no_coverage` and `-m no_split_dwarf`. Cached tests may produce
+  no fresh counters. Verify execution and collect remote test data separately.
 
-## 开发 rules_cppm
+## Develop rules_cppm
 
-在规则仓库查看 `rules/defs.bzl` 和 `rules/toolchain.bzl`。规划、编译和链接分别查看 `graph.bzl`、`modules.bzl`、`compile.bzl` 和 `native.bzl`。先用仓库的最小消费工程验证模块与 Prelude 互操作。
+Start with `rules/defs.bzl` and `rules/toolchain.bzl` in the rules repository. Inspect
+`graph.bzl` and `modules.bzl` for planning, `compile.bzl` for compilation, and
+`native.bzl` for linking. First test module and Prelude interoperability with the
+repository's minimal consumer.
 
 ```sh
 python3 -m unittest discover -s tests
@@ -69,4 +141,10 @@ python3 -m unittest discover -s tests
 ./tests/buck2 run //tests:consumer -c smoke.compiler=gcc
 ```
 
-项目配置、工具链、测试宏和完整集成测试在 clangup 的 `buck2/` 中维护。进入该目录，设置 `CMK_RULES_CPPM` 为规则仓库的绝对路径，`LLVM_PREFIX` 为 LLVM 安装目录。运行 `BUCK2="$PWD/template/buck2" python3 tests/ci.py`。GCC 用 `RULES_CPPM_GCC=1 BUCK2="$PWD/template/buck2" python3 tests/integration.py -k test_gcc`。修改模板后还要用 cmk 实际创建、构建和测试独立工程。
+The clangup repository maintains project configuration, toolchains, test macros, and
+integration tests under `buck2/`. Change to that directory and export `CMK_RULES_CPPM` as
+the absolute rules checkout path and `LLVM_PREFIX` as the LLVM installation prefix. Run
+`BUCK2="$PWD/template/buck2" python3 tests/ci.py`. For GCC, run
+`RULES_CPPM_GCC=1 BUCK2="$PWD/template/buck2" python3 tests/integration.py -k test_gcc`.
+After changing the template, also create, build, and test a standalone project with cmk
+and Buck2.

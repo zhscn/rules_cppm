@@ -15,7 +15,6 @@ cmk new demo --buck2
 cd demo
 ./buck2 root --kind project
 ./buck2 --version
-./buck2 run toolchains//:doctor
 ./buck2 test //math:math
 ./buck2 run //app:app -m release
 ```
@@ -35,8 +34,8 @@ llvm_prefix = /opt/llvm
 ```
 
 Set `llvm_prefix` to the installation root containing `bin/`. Buck2 actions may use a
-different search path from your shell. Run `./buck2 run toolchains//:doctor -m release` to
-verify the selected toolchain and link driver. Check target-local flags in the compilation
+different search path from your shell. Inspect `./buck2 log what-ran` after a build
+for the compiler and link driver. Check target-local flags in the compilation
 database. Targets that never use `import std;` may build without standard library module
 sources.
 
@@ -53,7 +52,7 @@ Alternatively, pin the LLVM archive URL and SHA-256 with Prelude's `http_archive
 relocatable tree with top-level `bin/` and `lib/` directories. See the
 [configuration example](https://github.com/zhscn/clangup/blob/main/docs/buck2/workspace.md#let-buck2-supply-llvm).
 This mode ignores local `llvm_prefix` and excludes an explicit `prefix`. Run
-`./buck2 run toolchains//:doctor` to check that tools share an installation root. Upgrade
+`./buck2 log what-ran` after rebuilding to check that tools share an installation root. Upgrade
 the URL and digest together. The execution environment still supplies system headers and
 the C runtime.
 
@@ -124,7 +123,7 @@ See the [worker setup guide](https://github.com/zhscn/clangup/blob/main/docs/buc
 | `buck/toolchains/` | `BUCK` registers toolchains. `defs.bzl` maps constraints to compile and link arguments. |
 | `buck/testing/` | Inline test macros, registration header, and runner |
 | `buck/rules_cppm/` | Module rules, toolchain interface, and helper scripts |
-| `buck/gcc_modules/` | GCC 16 support from `cmk new demo --buck2 --gcc` |
+| `buck/config/backend.bzl` | Compiler-specific constraints and aliases for Clang or GCC |
 | Package `BUCK` files | Targets, sources, generated files, dependencies, and visibility |
 | Optional `vendor/<library>/BUCK` | Third-party source pins, project-owned targets, and patches |
 
@@ -135,26 +134,23 @@ ABI macros in the toolchain's `cxx_flags`. Locate module sources through
 partitions. The GCC template does not provide clang-tidy checks.
 
 GCC scans use the matching `g++-mapper-server` to isolate the workspace's `gcm.cache`. Run
-`./buck2 run toolchains//:doctor` to check the `mapper` path. GCC uses the compiler itself
-as `scanner`. Both templates report the actual compilation mode in `mode`. Run
-`./buck2 clean` after replacing the compiler or system headers in place. If BFD reports a
+`g++ -print-prog-name=g++-mapper-server` with the configured driver to check its path.
+Run `./buck2 clean` after replacing the compiler or system headers in place. If BFD reports a
 missing indirect shared library, check the final link command and which libraries need
 forwarding through `exported_deps`.
 
 The default `buck/toolchains/BUCK` loads `default_toolchains()` from the same package to
 register Clang, module tools, test toolchains, genrule, and Prelude's `python_bootstrap`.
-Module builds, doctor, and cmk checks share `toolchains//:python_bootstrap`, which
+Module builds and cmk checks share `toolchains//:python_bootstrap`, which
 defaults to `python3` on the execution platform's PATH. To pin an interpreter, adjust
 `system_python_bootstrap_toolchain(interpreter = ...)` in `buck/toolchains/common.bzl` or
 use `python_bootstrap_toolchain` with a target providing `RunInfo`.
 
 Edit presets and toolchains in the project's `buck/config/` and `buck/toolchains/`.
 
-To upgrade the rules, replace `buck/rules_cppm/` with the upstream `rules/` directory and
-update `buck/gcc_modules/` from the cmk template if needed. Preserve project configuration
-and check the launcher and extension registrations. Review `defs.bzl` and `common.bzl`
-together. Keep `doctor.bzl` and `doctor.py` aligned with the rules' scanner and standard
-library discovery code.
+To upgrade the rules, replace `buck/rules_cppm/` with the upstream `rules/` directory.
+Preserve project configuration. Compare the launcher, `buck/config/` and
+`buck/toolchains/` against a fresh starter for the same compiler.
 
 In an existing workspace, keep the platforms and configuration constructor. If Prelude's
 Clang toolchain already provides `toolchains//:cxx`, register matching module tools in the
@@ -178,7 +174,8 @@ constraint value, which defaults to `//buck/config:tests[on]` in the root cell. 
 tests compile in the original module translation unit. A test-only `prebuilt_cxx_library`
 uses `link_whole` to pull every member from `[static-pic]` so the linker retains objects
 containing only test registration. Prelude's `cxx_test` depends directly on that archive
-target and the module dependencies. It handles runtime files and test execution. Pass
+target and the module dependencies. The archive forwards `exported_linker_flags` and
+`exported_post_linker_flags` to the test. Pass
 test-specific `deps`, `linker_flags`, `binary_linker_flags`, or environment settings
 through `test_kwargs`. For shared libraries, run a real consumer to verify symbols and
 loader paths.
@@ -278,17 +275,17 @@ template aliases and fully qualified constraint labels.
 - Prelude selects ordinary library objects according to link requirements. Clang module
   producers use PIC consistently within a configuration. The `debug` preset selects debug
   hardening, disables LTO, and enables tests. The `release` preset selects `opt` and fast
-  hardening and disables tests. Clang uses ThinLTO for Release. GCC maps both `thin_lto`
-  and `full_lto` to `-flto`. Apply overrides such as `-m tests` and `-m no_lto` after the
-  preset.
-- The template defaults to C++23. To use C++26, add `standard = "26"` to the existing
-  `default_toolchains` call and retain its other arguments. The default `llvm_runtime`
+  hardening and disables tests. Clang uses ThinLTO for Release. GCC selects `full_lto`
+  (`-flto`), libstdc++, BFD and libgcc. Apply overrides such as `-m tests` and
+  `-m no_lto` after the preset.
+- The template defaults to C++23. Choose `standard = "20"` or `standard = "26"` in
+  `default_toolchains` or `gcc_toolchains`. Clang's default `llvm_runtime`
   combines libc++, LLD, compiler-rt, and libgcc_s. `system_runtime` switches several
   settings together. `libstdcxx` changes only the standard library. Check system linker
   support for LTO and use `-m lld` or `-m no_lto` if needed.
 - `CxxToolchainInfo` from `toolchains//:cxx` supplies the compiler, archiver,
   compile and link arguments, and runtime deployment policy (`runtime_dependency_handling`).
-  Standard modules and `toolchains//:doctor` read it directly.
+  Standard modules read it directly.
   `toolchains//:modules` provides the compiler installation root (`prefix` or `distribution`),
   the depfile processor (`dep_processor`), and `experimental_non_cascading`.
 - Both templates apply configuration defaults, then `compile_flags`, then `c_flags` or

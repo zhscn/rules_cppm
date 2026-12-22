@@ -79,7 +79,7 @@ cmk impact //app:app
    also emits a `.gcm` (`gcc-partition`). Clang diagnoses configuration conflicts when
    loading a BMI. Compare the producer and importer commands in Prelude's recursive
    compilation database, including local flags, inherited macros, and project settings.
-   Check toolchain options with `toolchains//:doctor` and standard module commands with
+   Check the executed compiler and standard module commands with
    `./buck2 log what-ran`.
 4. **Link or runtime failure.** Check that the required objects and archives reach the
    final link, look for duplicate implementations, and verify the shared libraries loaded

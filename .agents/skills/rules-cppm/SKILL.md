@@ -66,7 +66,6 @@ Inspect `./buck2 log what-ran` immediately after the build.
 ## Build, run, and test
 
 ```sh
-./buck2 run toolchains//:doctor -m release
 ./buck2 build //app:app -m release
 ./buck2 run //app:app -m release
 ./buck2 test //math:math -m debug

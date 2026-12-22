@@ -62,8 +62,10 @@ the C runtime.
 The cmk starter defaults to local execution. From the workspace root, use
 `./buck2 build @remote //app:app` to share a worker pool across projects and
 worktrees. The root `remote` flag file selects `root//buck/platforms:remote`
-for one invocation. Cache misses run on workers, so local-only actions can fail.
-Test execution has its own runner configuration. To adopt the preset in an older
+and passes `--prefer-remote` for one invocation. The limited hybrid executor
+keeps local-only actions such as editor response files on the host. Keep the
+default platform local. Selecting the platform alone omits the preference
+that sends archiving and linking to workers. To adopt the preset in an older
 starter, copy `remote` and `buck/platforms/` from the
 [cmk template](https://github.com/zhscn/clangup/tree/main/buck2/template)
 after checking for existing platform definitions.
@@ -82,15 +84,15 @@ tls = false
 For network services follow the provider's TLS and authentication instructions.
 Check for separate `engine_address`, `action_cache_address` or `cas_address`
 settings if a client ignores the common address. Set `instance_name` when required.
-For a checkout that always uses workers, set
-`execution_platforms = root//buck/platforms:remote` under `[build]` in
-`.buckconfig.local`. The starter accepts optional worker properties as a JSON
+The starter accepts optional worker properties as a JSON
 object of strings in `[remote] properties`.
 
-To diagnose a build, check the configured platform, then inspect the actions.
+For `cquery`, pass the platform setting directly because the query parser
+does not accept `--prefer-remote`. Inspect the action log after the build.
 
 ```sh
-./buck2 cquery @remote //app:app -m release --output-attribute buck.execution_platform
+./buck2 cquery -c build.execution_platforms=root//buck/platforms:remote \
+  //app:app -m release --output-attribute buck.execution_platform
 ./buck2 build @remote //app:app -m release
 ./buck2 log what-ran --format json
 ```
@@ -98,6 +100,11 @@ To diagnose a build, check the configured platform, then inspect the actions.
 Check `reproducer.executor` for remote execution, cache hits or local execution.
 An unchanged target may produce no actions. To check shared cache reuse, build
 the same revision with matching inputs and configuration in a fresh worktree.
+
+After `./buck2 test @remote //math:math`, inspect `test.run` separately. The starter
+builds the runner with the selected platform and runs it locally. For a self-contained
+test, configure Prelude's `remote_execution` via `test_kwargs` and declare runtime
+resources. Follow the [remote test example](https://github.com/zhscn/clangup/blob/main/docs/buck2/modules.md#run-tests-on-a-worker).
 
 Workers need compatible Python, headers and runtimes. A local LLVM prefix must
 exist at the same path on each worker. With an SDK artifact, Clang may record

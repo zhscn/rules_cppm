@@ -36,7 +36,9 @@ in `[compilation-database]` and actual action commands.
 For remote builds, check the project's root `remote` flag file and
 [execution platform](references/workspace.md#remote-execution). With the cmk
 starter and a trusted REAPI service, run `./buck2 build @remote //app:app -m release`
-or `./buck2 test @remote //math:math`. Preserve `@remote` when reproducing a failure.
+or `./buck2 test @remote //math:math`. The flag file prefers remote build actions
+and allows local-only tools. Preserve it for build and test reproductions.
+For queries, pass the platform setting directly. Test processes default to local.
 Inspect `./buck2 log what-ran` immediately after the build.
 
 ## Find the right targets

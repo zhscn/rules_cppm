@@ -33,6 +33,12 @@ headers, expose a [feature macro](references/deps.md#optional-public-headers) an
 incremental builds when adding files. Inspect imports in `[plan]` and check compiler flags
 in `[compilation-database]` and actual action commands.
 
+For remote builds, check the project's root `remote` flag file and
+[execution platform](references/workspace.md#remote-execution). With the cmk
+starter and a trusted REAPI service, run `./buck2 build @remote //app:app -m release`
+or `./buck2 test @remote //math:math`. Preserve `@remote` when reproducing a failure.
+Inspect `./buck2 log what-ran` immediately after the build.
+
 ## Find the right targets
 
 ```sh

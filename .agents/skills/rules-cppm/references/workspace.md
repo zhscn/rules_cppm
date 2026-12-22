@@ -57,18 +57,61 @@ This mode ignores local `llvm_prefix` and excludes an explicit `prefix`. Run
 the URL and digest together. The execution environment still supplies system headers and
 the C runtime.
 
-Buck2 schedules scanning, compilation, and standard library BMI generation on the
-execution platform. The template defaults to local execution. During remote execution, a
-Clang PCM can reference headers in a previous working directory. With Clang 23, consider
-adding `["-Xclang", "-fmodules-embed-all-files"]` to the project toolchain's `cxx_flags`.
-See
-[execution platforms](https://github.com/zhscn/clangup/blob/main/docs/buck2/workspace.md#execution-and-target-platforms).
+## Remote execution
+
+The cmk starter defaults to local execution. From the workspace root, use
+`./buck2 build @remote //app:app` to share a worker pool across projects and
+worktrees. The root `remote` flag file selects `root//buck/platforms:remote`
+for one invocation. Cache misses run on workers, so local-only actions can fail.
+Test execution has its own runner configuration. To adopt the preset in an older
+starter, copy `remote` and `buck/platforms/` from the
+[cmk template](https://github.com/zhscn/clangup/tree/main/buck2/template)
+after checking for existing platform definitions.
+
+Configure a trusted service in `~/.buckconfig.d/remote`. A checkout's
+`.buckconfig.local` overrides individual user settings. When a local service
+provides execution, action cache and CAS on one plaintext loopback endpoint,
+use a single address.
+
+```ini
+[buck2_re_client]
+address = grpc://127.0.0.1:50051
+tls = false
+```
+
+For network services follow the provider's TLS and authentication instructions.
+Check for separate `engine_address`, `action_cache_address` or `cas_address`
+settings if a client ignores the common address. Set `instance_name` when required.
+For a checkout that always uses workers, set
+`execution_platforms = root//buck/platforms:remote` under `[build]` in
+`.buckconfig.local`. The starter accepts optional worker properties as a JSON
+object of strings in `[remote] properties`.
+
+To diagnose a build, check the configured platform, then inspect the actions.
+
+```sh
+./buck2 cquery @remote //app:app -m release --output-attribute buck.execution_platform
+./buck2 build @remote //app:app -m release
+./buck2 log what-ran --format json
+```
+
+Check `reproducer.executor` for remote execution, cache hits or local execution.
+An unchanged target may produce no actions. To check shared cache reuse, build
+the same revision with matching inputs and configuration in a fresh worktree.
+
+Workers need compatible Python, headers and runtimes. A local LLVM prefix must
+exist at the same path on each worker. With an SDK artifact, Clang may record
+header paths from an earlier action's working directory in a PCM. For Clang 23,
+consider `["-Xclang", "-fmodules-embed-all-files"]` in the project toolchain's
+`cxx_flags` if those headers become unavailable. This increases PCM size.
+See the [worker setup guide](https://github.com/zhscn/clangup/blob/main/docs/buck2/workspace.md#remote-execution-and-shared-caching).
 
 ## Where to make changes
 
 | Location | Responsibility |
 | --- | --- |
 | `.buckconfig` | Cell paths and aliases, bundled Prelude, execution platforms, and target platform detection |
+| Root `remote` and `buck/platforms/` | Remote execution flag file and platform definition |
 | Root `PACKAGE` | Defaults and preset aliases registered with `cpp_config()` |
 | `buck/config/` | Project constraints, defaults, modifier aliases, and configuration constructor |
 | `buck/toolchains/` | `BUCK` registers toolchains. `defs.bzl` maps constraints to compile and link arguments. |

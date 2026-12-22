@@ -7,7 +7,6 @@ load(":providers.bzl", "ModuleCompilationInfo", "ModuleSourceNode", "ModuleSourc
 def module_outputs(ctx, spec, children):
     plan = ctx.actions.declare_output("graph.json")
     outputs = {"plan": plan.as_output()}
-    # Standard library modules have no project sources.
     deps = []
     forward = []
     graphs = []

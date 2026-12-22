@@ -129,8 +129,7 @@ See the [worker setup guide](https://github.com/zhscn/clangup/blob/main/docs/buc
 | Optional `vendor/<library>/BUCK` | Third-party source pins, project-owned targets, and patches |
 
 With `cmk new demo --buck2 --gcc`, `gcc_toolchains()` registers one GCC 16 installation
-for Prelude and modules. Use the same `cxx_module`, `cxx_module_binary`, `cxx_library`,
-and explicit `rules_cppm//:std` and `rules_cppm//:std.compat` dependencies. Set libstdc++
+for Prelude and modules. Use the same `cxx_module`, `cxx_module_binary` and `cxx_library` rules. Set libstdc++
 ABI macros in the toolchain's `cxx_flags`. Locate module sources through
 `g++ -print-file-name=libstdc++.modules.json`. GCC emits a `.gcm` even for unimported
 partitions. The GCC template does not provide clang-tidy checks.
@@ -242,9 +241,9 @@ cxx_module_binary(
 - When an interface re-exports another target's module, declare
   [`exported_deps`](deps.md#who-can-use-a-dependency) so that shared links can resolve its
   implementation.
-- For `import std;`, declare `deps = ["rules_cppm//:std"]`. The `rules_cppm//:std.compat`
-  target also forwards `std`. See [dependencies and linking](deps.md) for ordinary
-  libraries and headers.
+- Let scanning select `std` and `std.compat`. To verify configuration isolation, build
+  two variants together and compare the `cpp_std` commands in `./buck2 log what-ran`.
+  Each configuration shares one BMI per required standard module.
 - With tests enabled, `tested_cxx_module` generates `<name>-test`. It inherits the
   module's `modifiers` and `labels`. Select test programs with `--include fast` or
   `--exclude fast` for the `fast` label. Run `./buck2 test //math:math` and check the
@@ -313,7 +312,7 @@ standard library BMIs.
 
 Module scans and compilations consult target `allow_cache_upload` first, then the C++
 compiler setting, then the workspace default. On executables, `allow_cache_upload` also
-controls final linking. Module archives use `archive_allow_cache_upload`. The `std` and
-`std.compat` targets enable archive uploads. For generated headers, inspect the producing
+controls final linking. Module archives use `archive_allow_cache_upload`. Standard BMIs follow
+the compiler cache policy. For generated headers, inspect the producing
 rule. Restore an earlier source revision, rebuild, and check `reproducer.executor` with
 `./buck2 log what-ran --format json`.

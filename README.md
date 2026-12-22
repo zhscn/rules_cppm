@@ -32,7 +32,7 @@ module_toolchain(
 )
 ```
 
-4. Declare one `cxx_module` per named module (with its partitions and implementation units in `srcs` and private headers in `headers`) and `cxx_module_binary` for executables that import modules. Use `exported_deps` when re-exporting another target's module (`export import`). For standard library modules, depend on `rules_cppm//:std` or `rules_cppm//:std.compat`:
+4. Declare one `cxx_module` per named module (with its partitions and implementation units in `srcs` and private headers in `headers`) and `cxx_module_binary` for executables that import modules. Use `exported_deps` when re-exporting another target's module (`export import`). Write `import std;` or `import std.compat;` directly in C++23 sources. The scanner selects the required [standard library BMIs](docs/reference.md#3-standard-library-modules) for each configuration.
 
 ```python
 load("@rules_cppm//:defs.bzl", "cxx_module", "cxx_module_binary")
@@ -40,7 +40,6 @@ load("@rules_cppm//:defs.bzl", "cxx_module", "cxx_module_binary")
 cxx_module(
     name = "math",
     srcs = ["math.cppm", "api.cppm", "square.cc"],
-    deps = ["rules_cppm//:std"],
     visibility = ["PUBLIC"],
 )
 

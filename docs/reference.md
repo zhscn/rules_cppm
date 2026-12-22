@@ -117,19 +117,27 @@ Specify exactly one of `prefix` or `distribution`. For a distribution, the produ
 
 ## 3. Standard library modules
 
-[`rules/BUCK`](../rules/BUCK) exports two standard module library targets (plus the helper scripts `rules_cppm//:depfile.py` and `rules_cppm//:stdlib.py`):
+Write `import std;` or `import std.compat;` in a source of `cxx_module` or
+`cxx_module_binary`. Leave the standard modules out of `deps` and `exported_deps`.
+P1689 imports determine which BMI files a compilation needs. A plain
+`import std;` builds only `std`. A `std.compat` import also needs `std`.
+Planning alone does not query the standard library manifest.
 
-| Target | Provides | Notes |
+The [standard module targets](../rules/BUCK) expose their BMI as the
+default output. To diagnose a toolchain, build `rules_cppm//:std` or
+`rules_cppm//:std.compat` with the same modifiers as the application.
+[stdlib.py](../rules/stdlib.py) queries the configured compiler, reads
+the version 1 manifest and resolves its source and system include paths.
+
+| Compiler | Manifest query | BMI compilation |
 | --- | --- | --- |
-| `rules_cppm//:std` | `std` | `preferred_linkage = "static"`, `archive_allow_cache_upload = True` |
-| `rules_cppm//:std.compat` | `std.compat` (re-exports `std`) | `preferred_linkage = "static"`, `archive_allow_cache_upload = True`, `exported_deps = [":std"]` |
+| Clang | `-print-library-module-manifest-path` | `--precompile` produces a `.pcm` |
+| GCC | `-print-file-name=libstdc++.modules.json` | `-fmodule-only` produces a `.gcm` |
 
-How [`rules/stdlib.bzl`](../rules/stdlib.bzl) and [`rules/stdlib.py`](../rules/stdlib.py) build them:
-- Queries the active `toolchains//:cxx` driver with `-fPIC` and its configured C++ flags:
-  - **Clang**: `-print-library-module-manifest-path`
-  - **GCC**: `-print-file-name=libstdc++.modules.json`
-- Validates manifest `"version": 1`, locates the unique entry matching `std` or `std.compat`, resolves `source-path` and `local-arguments.system-include-directories` relative to the manifest directory, and compiles one PIC object + BMI (`.pcm` for Clang, `.gcm` for GCC, plus `.gcno` when `toolchain.gcno_files` is enabled).
-- Adding header dependencies to application targets does not affect `rules_cppm//:std` because it reads `CxxToolchainInfo` directly.
+The selected runtime supplies the library implementation. These actions
+produce only BMIs, so the provider adds no objects, archives or coverage
+notes to the application. Set ABI macros and runtime options in the
+configured C++ toolchain so all importers agree with the standard modules.
 
 ---
 
@@ -187,8 +195,8 @@ Defined in [`rules/providers.bzl`](../rules/providers.bzl) and [`rules/artifacts
 
 | Provider / Record | Emitted by | Fields & purpose |
 | --- | --- | --- |
-| `CppModuleInfo` | `cxx_module`, `standard_module` | `compiler: str` (`"clang"` \| `"gcc"`), `index: DynamicValue` (resolves to `[ModuleIndex, ModuleCommands]` for `cxx_module`, `[ModuleIndex]` for `standard_module`). Cross-compiler imports fail during analysis. |
-| `ModuleIndex` | Dynamic action | `primaries: dict[str, CppModule]`, `owners: dict[str, str]`. Publishes visible module names separately from hidden transitive BMI inputs (`CppModule.inputs`). |
+| `CppModuleInfo` | `cxx_module` | `compiler: str` (`"clang"` \| `"gcc"`), `index: DynamicValue` (resolves to `[ModuleIndex, ModuleCommands]`). Cross-compiler imports fail during analysis. |
+| `ModuleIndex` | Dynamic action or `standard_module` | `primaries: dict[str, CppModule]`, `owners: dict[str, str]`. Publishes visible module names separately from hidden transitive BMI inputs (`CppModule.inputs`). |
 | `ModuleCommands` | Dynamic action | `arguments: dict[str, cmd_args]`. Full compiler command per unit with artifact dependencies and header tags attached (unlike text-only response files). Consumed by BXL tools such as `cmk lint` and `cmk prepare`. |
 | `ModuleCompilationInfo` | `cxx_module`, `cxx_module_binary` | `commands: DynamicValue`, `headers: list[Artifact]`, `graph: ModuleSources` (tset of `ModuleSourceNode(label, module, sources, deps, exported_deps, plan)`). Consumed by `cmk modules check`, `cmk impact`, and `cmk check`. |
 | `CppModule` *(record)* | `artifacts.bzl` | `owner: str`, `bmi: Artifact`, `inputs: dict[str, Artifact]` (transitive BMIs needed to deserialize `bmi`). |
@@ -240,7 +248,7 @@ Every `cpp_scan` and `cpp_compile` action runs through `ModuleTools.dep_processo
 | --- | --- |
 | `cpp_scan` & `cpp_compile` | Target `allow_cache_upload` → `cxx_compiler_info.allow_cache_upload` → Buck2 default |
 | `cpp_std` (`std`, `std.compat`) | `cxx_compiler_info.allow_cache_upload` → Buck2 default |
-| Module library archive | `archive_allow_cache_upload` (enabled on `std` and `std.compat`) |
+| Module library archive | `archive_allow_cache_upload` |
 | Module executable link | `allow_cache_upload` (`exe_allow_cache_upload`) |
 
 ---

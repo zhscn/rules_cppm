@@ -5,8 +5,8 @@ load(":compile.bzl", "compile_unit", "scan_units")
 load(":graph.bzl", "resolve_units")
 load(":providers.bzl", "CppModuleInfo", "ModuleCommands", "ModuleIndex")
 
-def _plan(actions, spec, scans, deps, outputs):
-    modules = {}
+def _plan(actions, spec, scans, deps, outputs, stdlib):
+    modules = dict(stdlib.primaries)
     published = {}
     owners = {}
     for dep, forward in zip(deps, spec.forward):
@@ -40,6 +40,7 @@ def _plan(actions, spec, scans, deps, outputs):
 _compile = dynamic_actions(
     impl = _plan,
     attrs = {
+        "stdlib": dynattrs.value(ModuleIndex),
         "spec": dynattrs.value(BuildInputs),
         "scans": dynattrs.dict(str, dynattrs.artifact_value()),
         "deps": dynattrs.list(dynattrs.dynamic_value()),
@@ -50,6 +51,7 @@ _compile = dynamic_actions(
 def plan_modules(ctx, spec, children, outputs):
     return ctx.actions.dynamic_output_new(_compile(
         spec = spec,
+        stdlib = ctx.attrs._stdlib[ModuleIndex],
         scans = scan_units(ctx.actions, spec),
         deps = [d[CppModuleInfo].index for d in children],
         outputs = outputs,

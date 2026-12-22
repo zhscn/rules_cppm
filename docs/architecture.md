@@ -67,8 +67,17 @@ through an application. To change the language standard, runtime or ABI
 for a build, select the appropriate configured variant.
 An importer cannot renegotiate the flags of an already configured producer.
 
-Each configured module library (`cxx_module` and `standard_module`, on both
-Clang and GCC) compiles its units with `-fPIC` once per configuration.
+A standard library BMI captures declarations selected by the runtime,
+ABI macros and other compiler flags. Sharing one file across configurations
+can give an importer a different type layout from its linked library.
+Each module rule therefore takes a private dependency on the standard
+module index in the target configuration. Analysis makes both names
+available to the planner. Only the imports found by scanning attach BMI
+artifacts to compiler commands. Importers in the same configuration share
+the work, and target-local flags stay local. The toolchain selects the
+runtime at link time.
+
+Each `cxx_module` compiles its units with `-fPIC` once per configuration.
 Static and shared links reuse the objects and BMIs. This trades the
 option of a separate non-PIC module build for a single preprocessing
 environment. PIC can change predefined macros and therefore the import

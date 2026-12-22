@@ -23,9 +23,9 @@ Prefer Prelude's `cxx_library`, `cxx_binary`, and `prebuilt_cxx_library` for ord
 Put one named module and its partitions in each `cxx_module`. Specify `srcs` and declare
 private headers in `headers`. Both lists can use project-defined `glob()` patterns. Use
 `cxx_module_binary` for executables that import modules. Pair cross-target `export import`
-declarations with [`exported_deps`](references/deps.md#who-can-use-a-dependency). Declare
-`"rules_cppm//:std"` for `import std;` and `"rules_cppm//:std.compat"` for
-`import std.compat;`.
+declarations with [`exported_deps`](references/deps.md#who-can-use-a-dependency). Write
+`import std;` or `import std.compat;` directly. Both module rules resolve them on demand.
+Keep the standard module targets out of native dependencies.
 
 Set the standard library, ABI, RTTI, and exception policy in the project toolchain.
 Publish macros required by headers through their owning `cxx_library`. For optional public

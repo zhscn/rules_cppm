@@ -23,7 +23,7 @@ load("@prelude//python:manifest.bzl", "create_manifest_for_entries")
 load("@prelude//unix:providers.bzl", "UnixEnv", "create_unix_env_info")
 load(":compile.bzl", "module_inputs")
 load(":outputs.bzl", "module_outputs")
-load(":providers.bzl", "CppModuleInfo", "ModuleCompilationInfo")
+load(":providers.bzl", "CppModuleInfo", "ModuleCompilationInfo", "ModuleIndex")
 load(":toolchain.bzl", "ModuleTools", "module_tools_dep")
 
 
@@ -56,7 +56,7 @@ def _style_outputs(style, _ctx, output):
         return ({"dwp": [DefaultInfo(default_output = output.dwp)]}, [])
     return ({}, [])
 
-def library(ctx, objects, subtargets = {}, gcno = []):
+def _library(ctx, objects, subtargets, gcno):
     sub = dict(subtargets, objects = _objects(objects))
     if gcno:
         sub["gcno"] = _gcno_manifest(ctx, gcno)
@@ -83,7 +83,7 @@ def library(ctx, objects, subtargets = {}, gcno = []):
                 break
     return providers
 
-def _executable(ctx, objects, subtargets = {}, gcno = []):
+def _executable(ctx, objects, subtargets, gcno):
     toolchain = get_cxx_toolchain_info(ctx)
     runtime = ctx.attrs.runtime_dependency_handling
     params = _native_params(
@@ -161,7 +161,7 @@ def _impl(ctx):
     subtargets["compilation-database"] = [database]
     subtargets["full-compilation-database"] = [database]
     if owner:
-        providers = library(ctx, outputs.objects, subtargets, gcno = outputs.gcno)
+        providers = _library(ctx, outputs.objects, subtargets, gcno = outputs.gcno)
         providers.append(CppModuleInfo(compiler = backend, index = outputs.index))
     else:
         providers = _executable(ctx, outputs.objects, subtargets, gcno = outputs.gcno)
@@ -175,6 +175,7 @@ _attrs = {
     "units": attrs.list(attrs.source()),
     "unit_headers": attrs.list(attrs.source()),
     "module": attrs.string(default = ""),
+    "_stdlib": attrs.dep(default = "rules_cppm//:std.compat", providers = [ModuleIndex]),
     "_tools": module_tools_dep(DefaultExecGroup),
 }
 

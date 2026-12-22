@@ -1,6 +1,6 @@
 # rules_cppm
 
-Buck2 rules for C++20/23/26 named modules on Linux with **Clang** or **GCC**. The compiler reports module imports in P1689 format, Buck2 schedules binary module interface (BMI) and object compilation dynamically in dependency order, and the rules hand the compiled objects to Buck2's bundled Prelude for archiving, shared libraries, and executable linking alongside ordinary C/C++ targets.
+Buck2 rules for C++20/23/26 named modules on Linux with **Clang** or **GCC** and on Apple silicon macOS with **Clang**. The compiler reports module imports in P1689 format, Buck2 schedules binary module interface (BMI) and object compilation dynamically in dependency order, and the rules hand the compiled objects to Buck2's bundled Prelude for archiving, shared libraries, and executable linking alongside ordinary C/C++ targets.
 
 ## Start a standalone project
 

@@ -20,9 +20,12 @@ cd demo
 ```
 
 The DotSlash launcher pins Buck2 and its bundled Prelude. The first run may download them.
-The standard Clang template targets Linux x86-64 and needs Python 3.11+ and a matching
-LLVM installation. Check Clang, clang-scan-deps, llvm-ar, LLD, compiler-rt, libc++, and
-standard library module sources at the paths the toolchain uses. Check Git, tar, and
+The Clang starter targets Linux (x86-64 and ARM64) and macOS (Apple silicon).
+Use Python 3.11+ and matching Clang, clang-scan-deps, llvm-ar, llvm-ranlib and llvm-nm.
+On Linux check LLD, compiler-rt and libc++. On macOS verify the SDK with
+`xcrun --show-sdk-path` and use the system linker. The SDK may lack the standard
+module sources. Before using `import std;`, check that the selected clang++ returns
+a manifest path for `-std=c++23 -stdlib=libc++ -print-library-module-manifest-path`. Check Git, tar, and
 extraction tools as needed. The patch example uses GNU patch.
 
 Keep machine-specific absolute paths in the ignored `.buckconfig.local`. Update only the
@@ -39,7 +42,7 @@ for the compiler and link driver. Check target-local flags in the compilation
 database. Targets that never use `import std;` may build without standard library module
 sources.
 
-On Linux x86-64, run `clangup install default` or install the team's pinned revision.
+On Linux x86-64 or ARM64, run `clangup install default` or install the team's pinned revision.
 
 Copy the installation directory from `clangup list` into the consumer's
 `[rules_cppm] llvm_prefix`. The template selects libc++, LLD, compiler-rt, and the libgcc

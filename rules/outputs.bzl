@@ -27,7 +27,14 @@ def module_outputs(ctx, spec, children):
     sub = {"plan": [DefaultInfo(default_output = plan)]}
     objects = []
     gcno = []
-    if get_cxx_toolchain_info(ctx).gcno_files:
+    toolchain = get_cxx_toolchain_info(ctx)
+    diagnostics = {}
+    if not spec.gcc:
+        for path in spec.sources:
+            diag = ctx.actions.declare_output("__diagnostics__", path + ".diag.txt", has_content_based_path = False)
+            outputs["check/" + path] = diag.as_output()
+            diagnostics[path] = diag
+    if toolchain.gcno_files:
         for path in spec.sources:
             note = ctx.actions.declare_output("units/" + path + ".gcno", has_content_based_path = False)
             outputs["gcno/" + path] = note.as_output()
@@ -49,5 +56,5 @@ def module_outputs(ctx, spec, children):
     index = plan_modules(ctx, spec, children, outputs)
     return struct(
         subtargets = sub, index = index, graph = graph,
-        objects = objects, gcno = gcno, flags = flags,
+        objects = objects, gcno = gcno, flags = flags, diagnostics = diagnostics,
     )

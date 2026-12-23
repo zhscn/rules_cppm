@@ -8,11 +8,18 @@ Buck2 rules for C++20/23/26 named modules on Linux with **Clang** or **GCC** and
 
 ```sh
 cmk new demo --buck2              # Clang starter with the latest stable rules_cppm release
-cmk new demo --buck2=v0.5.0       # Pin an exact rules_cppm tag (v0.5.0+)
+cmk new demo --buck2=v0.7.0       # Pin an exact rules_cppm tag (v0.5.0+)
 cmk new demo --buck2 --gcc        # GCC 16 starter
 ```
 
 The generated workspace builds independently with its own `./buck2` launcher. For formatting, linting, and module checks, `cmk` supplies its embedded BXL scripts at invocation time. Linting and the combined `cmk check` command require a Clang configuration.
+
+In a trusted workspace, `cmk fmt`, `cmk lint` and `cmk check` default to configured
+C++ targets under `//...`. Buck2 reuses cached checks. Bare `cmk fmt` writes
+changes in place. Use `cmk fmt --diff` to preview them. See the
+[cmk tools guide](https://github.com/zhscn/clangup/blob/main/docs/buck2/tools.md#optional-developer-tools)
+for explicit labels, `--all` and `--fix`. For compiler diagnostics, use
+[`cmk check --syntax` or the native Clang subtarget](docs/reference.md#clang-syntax-and-semantic-checks).
 
 See the [Buck2 project guides](https://github.com/zhscn/clangup/tree/main/docs/buck2) in `clangup` for presets, sanitizers, dependencies, linking, instrumentation, and developer tools.
 
@@ -54,7 +61,7 @@ Keep ordinary C/C++ libraries, header targets, executables, and tests in Prelude
 
 ## Documentation
 
-- **[Rule & Provider Reference](docs/reference.md)** — Exact attributes for `cxx_module`, `cxx_module_binary`, and `module_toolchain`; standard library targets; subtargets (`[plan]`, `[object]`, `[bmi]`, `[flags]`, `[gcno]`, `[compilation-database]`); providers for BXL tooling; action categories, depfile validation, and planner diagnostics.
+- **[Rule & Provider Reference](docs/reference.md)** — Exact attributes for `cxx_module`, `cxx_module_binary`, and `module_toolchain`; standard library targets; subtargets (`[check]`, `[plan]`, `[object]`, `[bmi]`, `[flags]`, `[gcno]`, `[compilation-database]`); providers for BXL tooling; action categories, depfile validation, and planner diagnostics.
 - **[Architecture & Design Principles](docs/architecture.md)** — Boundaries between project configuration, Prelude, `rules_cppm`, and the compiler; producer/consumer isolation; visibility vs. link forwarding; dynamic planning and Prelude object metadata.
 - **[Buck2 Project Guides (`clangup`)](https://github.com/zhscn/clangup/tree/main/docs/buck2)** — End-to-end user guides for the `cmk` Buck2 starter template (configurations, dependencies, linking, Split DWARF/coverage, `cmk` BXL tools, GCC 16).
 
@@ -66,6 +73,7 @@ Run from the repository root with DotSlash, Python 3.11+, and a matching Clang/l
 
 ```sh
 python3 -m unittest discover -s tests
+./tests/buck2 build '//tests:math[check]' '//tests:consumer[check]' -c smoke.prefix=/opt/llvm
 ./tests/buck2 run //tests:consumer -c smoke.prefix=/opt/llvm
 ./tests/buck2 run //tests:consumer -c smoke.compiler=gcc
 python3 tests/compat/probe.py --clang /usr/bin/clang++

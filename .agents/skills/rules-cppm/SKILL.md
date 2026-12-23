@@ -65,6 +65,11 @@ Inspect `./buck2 log what-ran` immediately after the build.
 
 ## Build, run, and test
 
+For quick Clang feedback, use `./buck2 build '//app:app[check]'` or
+`./buck2 build '//app:app[check][main.cc]'` with rules_cppm v0.7.0 or newer. The check uses the configured flags and imported BMIs. Run a full
+build to verify linking. To check dependency sources too, use
+`cmk check --syntax //app:app --deps`.
+
 ```sh
 ./buck2 build //app:app -m release
 ./buck2 run //app:app -m release
@@ -112,9 +117,11 @@ read a single artifact path in a script.
 | Export sources for clice | `cmk compdb //app:app -m debug --source-only` |
 | Inspect scan results and BMI decisions | `./buck2 build '//math:math[plan]' --show-output` |
 
-Check declarations with `cmk modules check //app:app`, inspect the target and dependencies
-with `cmk check --json --deps -m release //app:app`, and trace affected modules with
-`cmk impact //app:app`. See [checks, BXL, and troubleshooting](references/tools.md).
+Check declarations with `cmk modules check //app:app` and trace affected modules
+with `cmk impact //app:app`. For workspace formatting and lint, use `cmk check`
+or `cmk check --all` to rerun cached checks. Bare `cmk fmt` edits configured
+sources and headers in place. Use `cmk fmt --diff` for a preview. See
+[checks, BXL, and troubleshooting](references/tools.md).
 
 ## Make project changes
 

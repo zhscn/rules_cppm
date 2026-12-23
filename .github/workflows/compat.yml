@@ -39,6 +39,11 @@ jobs:
           "$LLVM_PREFIX/bin/clang++" --version
           "$LLVM_PREFIX/bin/clang-scan-deps" --version
           python3 -m unittest discover -s tests
+      - name: Check module and native translation units
+        run: |
+          ./tests/buck2 build -c smoke.prefix="$LLVM_PREFIX" \
+            '//tests:native[check]' '//tests:math[check]' '//tests:consumer[check]' \
+            '//tests:math[check][square.cc]' '//tests:consumer[check][main.cc]'
       - name: Build an independent module consumer
         run: ./tests/buck2 run //tests:consumer -c smoke.prefix="$LLVM_PREFIX"
   gcc:

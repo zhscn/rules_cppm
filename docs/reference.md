@@ -147,6 +147,7 @@ Both `cxx_module` and `cxx_module_binary` expose:
 
 | Subtarget | Output | Notes |
 | --- | --- | --- |
+| `[check]` / `[check][<short_path>]` | Clang diagnostics | Check all units of this target or a single source using its package-relative path. |
 | `[plan]` | `graph.json` | Pretty-printed JSON map of per-unit scan/BMI decisions (schema below). |
 | `[object][<short_path>]` | `units/<path>.o` | Compiled object for one unit (and its prerequisite BMIs). |
 | `[bmi][<short_path>]` | `units/<path>.pcm` (Clang) / `.gcm` (GCC) | Compiled BMI for a BMI-producing unit; fails with `cpp_no_bmi` for object-only units. |
@@ -158,6 +159,20 @@ Both `cxx_module` and `cxx_module_binary` expose:
 Additional Prelude subtargets:
 - **`cxx_module`**: `[static]`, `[static-pic]`, `[shared]`, `[shared][dwp]` (when `split_debug_mode == SplitDebugMode("single")`), `[third-party-build]`.
 - **`cxx_module_binary`**: `[dwp]`, `[debuginfo]`, `[shared-libraries]` (when enabled by toolchain/link mode).
+
+### Clang syntax and semantic checks
+
+```sh
+./buck2 build '//tests:consumer[check]' '//tests:math[check]'
+./buck2 build '//tests:math[check][square.cc]'
+```
+
+Clang runs `-fsyntax-only` with the target's compile flags and scanned
+imports. Buck2 builds imported BMIs on demand. A project BMI can also
+produce its provider's object in the same action. Checks skip final linking,
+so run a full build to verify symbol resolution. A target check covers its
+own units. Select dependency targets explicitly or use
+`cmk check --syntax //tests:consumer --deps` in a workspace with cmk.
 
 ### `[plan]` (`graph.json`) format
 
@@ -223,6 +238,7 @@ Prelude providers also emitted by [`rules/native.bzl`](../rules/native.bzl):
 | Category | Compiler / Tool | Purpose |
 | --- | --- | --- |
 | `cpp_scan` | Clang: `clang-scan-deps -format=p1689`<br>GCC: `g++ -fmodules -Mno-modules -fmodule-mapper='\|@g++-mapper-server -r /dev/null' -x c++ -E -fdeps-format=p1689r5` | Produces per-unit P1689 JSON scan (`scans/<path>.json`) with makefile header depfile validation. GCC isolates scans from stale workspace `gcm.cache`. |
+| `check` | Clang `-fsyntax-only` | Write per-unit diagnostics for Prelude's `[check]` subtarget. |
 | `cpp_compile` | Clang (`-x c++-module -fmodule-output=…` or `-x c++`)<br>GCC (`-fmodules -Mno-modules -x c++ -fmodule-mapper=…`) | Compiles each unit in topological import order (`units/<path>.o` + optional BMI / `.gcno`). Module libraries always pass `-fPIC`. |
 | `cpp_std` | `stdlib.py` → `clang++` / `g++` | Compiles `rules_cppm//:std` and `rules_cppm//:std.compat` with `-fPIC`. |
 | `cpp_module_flags` | `/bin/cp` (`local_only = True`) | Materializes `units/<path>.rsp` with imported BMI artifacts bound as hidden inputs for cold compilation databases. |
@@ -230,9 +246,9 @@ Prelude providers also emitted by [`rules/native.bzl`](../rules/native.bzl):
 
 ### Header depfile validation (`rules/depfile.py`)
 
-Every `cpp_scan` and `cpp_compile` action runs through `ModuleTools.dep_processor` (`depfile.py`), which rewrites compiler Make depfiles using Prelude's `makefile_to_dep_file.py` and validates every recorded dependency against Buck2's action metadata JSON (`CPP_INPUTS`, version `1`, resolving symlinks from Prelude header trees):
+Every `cpp_scan`, `check` and `cpp_compile` action runs through `ModuleTools.dep_processor` (`depfile.py`), which rewrites compiler Make depfiles using Prelude's `makefile_to_dep_file.py` and validates every recorded dependency against Buck2's action metadata JSON (`CPP_INPUTS`, version `1`, resolving symlinks from Prelude header trees):
 
-- `depfile.py makefile <raw> <depfile> <command...>` — Used internally by `cpp_scan` and `cpp_compile`.
+- `depfile.py makefile <raw> <depfile> <command...>` — Used internally by `cpp_scan`, `check` and `cpp_compile`.
 - `depfile.py validate <raw> <depfile>` — Reusable entry point for external BXL checks (such as `cmk lint`) that generate their own raw Make depfiles.
 - Any undeclared project header fails with `Undeclared C++ input '<path>'. Declare it in headers or a native dependency.`
 

@@ -35,6 +35,7 @@ decides which compiler outputs to request.
 | How to build ordinary C and C++, propagate header requirements, select archives and shared libraries, and link executables | Prelude, including its C++ providers and constructors |
 | Which units provide modules, which imports are allowed and which BMIs each compiler action needs | [Module rules](../rules/) using compiler scans and declared dependencies |
 | Whether a particular BMI is readable, and which declarations an import makes visible | The C++ compiler |
+| How to check a translation unit | Module rules bind scanned imports to the Clang action. Prelude collects the diagnostics under `[check]`. |
 | How to check coding style, run lint or explain rebuilds | External cmk tools that query the configured targets and their plans |
 | How to expose externally built headers and libraries | Project-owned Prelude targets |
 

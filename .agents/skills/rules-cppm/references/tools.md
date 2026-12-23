@@ -7,9 +7,21 @@ loads them for each invocation through a local Git bundle. Leave project scripts
 registrations unchanged. cmk looks for Buck2 in `BUCK2`, then the workspace's `./buck2`,
 then `PATH`.
 
-In a rules_cppm workspace, checks cover ordinary C++ and module targets. Formatting
-operates on handwritten files. Lint needs a Clang configuration and header dependency
-tracking. Checks selected by Buck2 labels are read-only by default.
+In a trusted Buck2 workspace, `cmk fmt`, `cmk lint` and `cmk check` use configured
+C++ targets under `//...`. Files matched by a BUCK glob qualify before `git add`.
+Tracked files outside those targets stay untouched. Buck2 reuses unchanged results
+and cmk reports cached findings. Use `--all` to rerun the same selection.
+
+Bare `cmk fmt` and `cmk fmt --all` edit handwritten sources and headers. Use
+`--diff` or `--check` to keep them read-only. Explicit labels make formatting
+read-only by default. Paths and Git scopes such as `--staged` can format files
+outside the graph. Lint runs on Clang translation units and needs header dependency
+tracking. Use `--fix` only for authorized edits.
+
+For compiler feedback, `cmk check --syntax` requests native Clang `[check]`
+subtargets. Module targets need rules_cppm v0.7.0 or newer. Use `--deps` with a
+label to check dependency implementations. Reserve `--json` and `--all` for
+formatting and lint.
 
 Search upward from each source directory for `.clang-format` or `_clang-format`,
 `.clang-format-ignore`, and `.clang-tidy`. The template supplies shared settings at the
@@ -19,6 +31,7 @@ and `InheritParentConfig: true` for lint. If clang-tidy has no enabled checks, i
 `cmk.yaml`.
 
 ```sh
+cmk check --syntax //app:app --deps -m release
 cmk fmt --diff //app:app //math:math
 cmk lint --deps -m release //app:app
 cmk check --json --deps -m release //app:app

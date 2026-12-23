@@ -32,8 +32,9 @@ def module_inputs(ctx, tools, deps, forward):
         cxx_flags = cxx_attr_flags(ctx),
         _cxx_toolchain = ctx.attrs._cxx_toolchain,
     )
+    toolchain = get_cxx_toolchain_info(ctx)
     cc = create_compile_cmds(
-        ctx.actions, ctx.label, get_cxx_toolchain_info(ctx), params, [],
+        ctx.actions, ctx.label, toolchain, params, [],
         cxx_inherited_preprocessor_infos(deps), False, filename_prefix = "named/",
     ).src_compile_cmds[0].cxx_compile_cmd
     tracking = cc.headers_dep_files
@@ -60,7 +61,7 @@ def module_inputs(ctx, tools, deps, forward):
     if owner:
         local.add("-fPIC")
     spec = BuildInputs(
-        allow_cache_upload = module_cache_upload(ctx, get_cxx_toolchain_info(ctx).cxx_compiler_info),
+        allow_cache_upload = module_cache_upload(ctx, toolchain.cxx_compiler_info),
         label = str(ctx.label.raw_target()),
         tc = tools,
         gcc = gcc,
@@ -70,12 +71,15 @@ def module_inputs(ctx, tools, deps, forward):
         command = cmd_args(cc.base_compile_cmd, cc.argsfile.cmd_form, local),
         editor = cmd_args(cc.base_compile_cmd, cc.argsfile.args_without_file_prefix_args, local),
         tracking = tracking,
+        stderr_to_file = toolchain.internal_tools.stderr_to_file,
     )
     return spec, cc, local
 
-def _run(actions, spec, path, category, cmd):
+def _run(actions, spec, path, category, cmd, diagnostics = None):
     tags = {}
     cmd = add_headers_dep_files(actions, cmd, spec.tracking, spec.sources[path], category + "/" + path, tags)
+    if diagnostics != None:
+        cmd = cmd_args(spec.stderr_to_file, cmd_args(diagnostics, format = "--out={}"), cmd)
     actions.run(
         cmd, category = category, identifier = spec.label + " " + path,
         dep_files = tags,
@@ -133,6 +137,10 @@ def compile_unit(actions, spec, modules, path, unit, imported, outputs):
         )
     else:
         actions.write(flags, contents, allow_args = True)
+    if not spec.gcc:
+        # Bind imported BMIs directly so a changed BMI invalidates its consumers.
+        check = cmd_args(spec.command, editor, "-fsyntax-only", src)
+        _run(actions, spec, path, "check", check, diagnostics = outputs["check/" + path])
     cmd = cmd_args(spec.command, extra, "-c", src, "-o", outputs["object/" + path])
     if emit:
         if spec.gcc:

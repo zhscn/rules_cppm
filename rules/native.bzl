@@ -15,6 +15,7 @@ load("@prelude//cxx:cxx_toolchain_types.bzl", "RuntimeDependencyHandling")
 load("@prelude//cxx:cxx_types.bzl", "CxxRuleAdditionalParams", "CxxRuleConstructorParams", "CxxRuleProviderParams", "CxxRuleSubTargetParams")
 load("@prelude//cxx:cxx_utility.bzl", "cxx_attrs_get_allow_cache_upload")
 load("@prelude//cxx:debug.bzl", "SplitDebugMode")
+load("@prelude//cxx:diagnostics.bzl", "check_sub_target")
 load("@prelude//cxx:gcno.bzl", "GcnoFilesInfo")
 load("@prelude//cxx:headers.bzl", "cxx_get_regular_cxx_headers_layout")
 load("@prelude//linking:link_info.bzl", "CxxSanitizerRuntimeInfo", "LibOutputStyle", "LinkArgs", "LinkCommandDebugOutputInfo")
@@ -56,7 +57,7 @@ def _style_outputs(style, _ctx, output):
         return ({"dwp": [DefaultInfo(default_output = output.dwp)]}, [])
     return ({}, [])
 
-def _library(ctx, objects, subtargets, gcno):
+def _library(ctx, objects, subtargets, gcno, diagnostics):
     sub = dict(subtargets, objects = _objects(objects))
     if gcno:
         sub["gcno"] = _gcno_manifest(ctx, gcno)
@@ -67,6 +68,7 @@ def _library(ctx, objects, subtargets, gcno):
     params = _native_params(
         ctx, objects,
         rule_type = "cxx_library",
+        extra_diagnostics = diagnostics,
         supports_stripping = ctx.attrs.supports_stripping,
         srcs = [],
         additional = CxxRuleAdditionalParams(subtargets = sub, static_external_debug_info = debug),
@@ -161,9 +163,11 @@ def _impl(ctx):
     subtargets["compilation-database"] = [database]
     subtargets["full-compilation-database"] = [database]
     if owner:
-        providers = _library(ctx, outputs.objects, subtargets, gcno = outputs.gcno)
+        providers = _library(ctx, outputs.objects, subtargets, gcno = outputs.gcno, diagnostics = outputs.diagnostics)
         providers.append(CppModuleInfo(compiler = backend, index = outputs.index))
     else:
+        if outputs.diagnostics:
+            subtargets["check"], _ = check_sub_target(ctx, outputs.diagnostics, error_handler = get_cxx_toolchain_info(ctx).cxx_error_handler)
         providers = _executable(ctx, outputs.objects, subtargets, gcno = outputs.gcno)
     providers.append(make_compilation_db_info(entries, [], get_cxx_toolchain_info(ctx), get_cxx_platform_info(ctx)))
     providers.append(ModuleCompilationInfo(

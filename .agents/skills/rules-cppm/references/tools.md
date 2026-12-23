@@ -40,8 +40,20 @@ requests only sources, which can run source generators.
 
 ## BXL and editors
 
+In a trusted project with rules_cppm v0.6.0+, use
+`cmk compdb //app:app -m release` for a whole application. It writes
+`compile_commands.json` at the workspace root and prints its absolute path.
+Keep configurations separate with `-o <file>`. For clangd, use the full
+Clang database with `--experimental-modules-support` and set
+`--compile-commands-dir` to its directory so standard library sources
+outside the workspace use the same commands. For clice, add `--source-only`
+to the export. Buck2 prepares generated sources and headers, and clice
+builds its own PCMs. With GCC or a source-only export, clangd can miss
+references in unopened files. Refresh after changing targets, flags, imports
+or generated inputs.
+
 Both `[compilation-database]` and `[full-compilation-database]` list commands only for the
-current module target, with paths relative to the workspace. For application indexing, use
+current module target, with paths relative to the workspace. To export directly from Buck2, use
 Prelude's BXL command to traverse the configured graph, including ordinary C++ targets,
 generated sources, and module units. Replace `root` with the root cell name. Buck2 prints
 the database path and prepares imported BMIs. Expand nested `@file` response files

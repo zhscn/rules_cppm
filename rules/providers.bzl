@@ -30,6 +30,8 @@ ModuleCommands = provider(fields = {
 })
 
 ModuleCompilationInfo = provider(fields = {
+    # Before scanning, append -c and the source to obtain a command with textual inputs only.
+    "source_command": provider_field(cmd_args),
     "commands": provider_field(DynamicValue),
     "headers": provider_field(list[Artifact]),
     "graph": provider_field(ModuleSources),

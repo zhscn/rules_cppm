@@ -197,9 +197,17 @@ Defined in [`rules/providers.bzl`](../rules/providers.bzl) and [`rules/artifacts
 | --- | --- | --- |
 | `CppModuleInfo` | `cxx_module` | `compiler: str` (`"clang"` \| `"gcc"`), `index: DynamicValue` (resolves to `[ModuleIndex, ModuleCommands]`). Cross-compiler imports fail during analysis. |
 | `ModuleIndex` | Dynamic action or `standard_module` | `primaries: dict[str, CppModule]`, `owners: dict[str, str]`. Publishes visible module names separately from hidden transitive BMI inputs (`CppModule.inputs`). |
-| `ModuleCommands` | Dynamic action | `arguments: dict[str, cmd_args]`. Full compiler command per unit with artifact dependencies and header tags attached (unlike text-only response files). Consumed by BXL tools such as `cmk lint` and `cmk prepare`. |
-| `ModuleCompilationInfo` | `cxx_module`, `cxx_module_binary` | `commands: DynamicValue`, `headers: list[Artifact]`, `graph: ModuleSources` (tset of `ModuleSourceNode(label, module, sources, deps, exported_deps, plan)`). Consumed by `cmk modules check`, `cmk impact`, and `cmk check`. |
+| `ModuleCommands` | Dynamic action | `arguments: dict[str, cmd_args]`. Full compiler command per unit with artifact dependencies and header tags attached (unlike text-only response files). Consumed by BXL tools such as `cmk lint`, `cmk prepare` and `cmk compdb`. |
+| `ModuleCompilationInfo` | `cxx_module`, `cxx_module_binary` | `source_command: cmd_args`, `commands: DynamicValue`, `headers: list[Artifact]`, `graph: ModuleSources` (tset of `ModuleSourceNode(label, module, sources, deps, exported_deps, plan)`). Consumed by `cmk modules check`, `cmk impact`, and `cmk check`. |
 | `CppModule` *(record)* | `artifacts.bzl` | `owner: str`, `bmi: Artifact`, `inputs: dict[str, Artifact]` (transitive BMIs needed to deserialize `bmi`). |
+
+For an editor that builds its own modules, use
+`cmd_args(info.source_command, "-c", entry.src)` with `info` from
+`ModuleCompilationInfo` and a source entry from `CxxCompilationDbInfo`.
+Materialize the command inputs to prepare generated sources and headers.
+The prefix retains the configured toolchain and target flags. Resolving
+`info.commands` instead requests module scanning and supplies the compiler's
+per-unit import mappings. See [editor setup](https://github.com/zhscn/clangup/blob/main/docs/buck2/tools.md#index-a-configured-project).
 
 Prelude providers also emitted by [`rules/native.bzl`](../rules/native.bzl):
 - Both rules: `DefaultInfo`, `CxxCompilationDbInfo`, `GcnoFilesInfo` (when `gcno_files` is enabled).

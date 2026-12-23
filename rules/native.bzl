@@ -167,7 +167,8 @@ def _impl(ctx):
         providers = _executable(ctx, outputs.objects, subtargets, gcno = outputs.gcno)
     providers.append(make_compilation_db_info(entries, [], get_cxx_toolchain_info(ctx), get_cxx_platform_info(ctx)))
     providers.append(ModuleCompilationInfo(
-        commands = outputs.index, headers = ctx.attrs.unit_headers, graph = outputs.graph,
+        source_command = spec.editor, commands = outputs.index,
+        headers = ctx.attrs.unit_headers, graph = outputs.graph,
     ))
     return providers
 

@@ -108,7 +108,8 @@ read a single artifact path in a script.
 | Get an interface BMI | `./buck2 build '//math:math[bmi][math.cppm]' --show-output` |
 | Prepare editor inputs for one file | `cmk prepare //app:app main.cc` |
 | Export commands for one target | `./buck2 build '//app:app[compilation-database]' -m release --show-full-simple-output` |
-| Export commands for the dependency graph | `./buck2 bxl prelude//cxx/tools/compilation_database.bxl:generate -m release -- --targets root//app:app --recursive true` |
+| Export the configured graph for clangd | `cmk compdb //app:app -m release` |
+| Export sources for clice | `cmk compdb //app:app -m debug --source-only` |
 | Inspect scan results and BMI decisions | `./buck2 build '//math:math[plan]' --show-output` |
 
 Check declarations with `cmk modules check //app:app`, inspect the target and dependencies

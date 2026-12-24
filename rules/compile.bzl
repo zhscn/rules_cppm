@@ -106,25 +106,29 @@ def scan_units(actions, spec):
         scans[path] = scan
     return scans
 
+def module_flags(actions, spec, path, name, bmi, inputs, direct = None):
+    if spec.gcc:
+        mapper = gcc_mapper(actions, path, inputs, name, bmi)
+        return cmd_args("-x", "c++", mapper)
+    flags = cmd_args("-x", "c++-module" if bmi else "c++")
+    for key, pcm in inputs.items():
+        arg = cmd_args(pcm, format = "-fmodule-file=" + key + "={}")
+        if direct != None and key not in direct:
+            arg = spec.tracking.tag.tag_inputs(arg)
+        flags.add(arg)
+    return flags
+
 def compile_unit(actions, spec, modules, path, unit, imported, outputs):
     # GCC emits a CMI for every partition, even without an importer.
     emit = unit.interface or imported or (spec.gcc and unit.name != None)
     inputs = import_inputs(spec.label + "/" + path, unit.imports, modules)
     src = spec.sources[path]
     bmi = outputs["bmi/" + path]
-    if spec.gcc:
-        mapper = gcc_mapper(actions, path, inputs, unit.name, bmi if emit else None)
-        extra = cmd_args("-x", "c++", mapper)
-        editor = extra
-    else:
-        extra = cmd_args("-x", "c++-module" if emit else "c++")
-        editor = cmd_args("-x", "c++-module" if emit else "c++")
-        for name, pcm in inputs.items():
-            arg = cmd_args(pcm, format = "-fmodule-file=" + name + "={}")
-            editor.add(arg)
-            if spec.tc.experimental_non_cascading and name not in unit.imports:
-                arg = spec.tracking.tag.tag_inputs(arg)
-            extra.add(arg)
+    interface = bmi.as_input() if emit else None
+    editor = module_flags(actions, spec, path, unit.name, interface, inputs)
+    extra = editor
+    if not spec.gcc and spec.tc.experimental_non_cascading:
+        extra = module_flags(actions, spec, path, unit.name, interface, inputs, unit.imports)
     # A response file contains paths as text. Bind the imported BMIs to its
     # producer so Prelude can request a usable compilation database on a cold build.
     flags = outputs["flags/" + path]
@@ -170,4 +174,4 @@ def compile_unit(actions, spec, modules, path, unit, imported, outputs):
         "providers": {name: modules[name].owner for name in unit.imports},
         "reason": reason,
     }
-    return plan, cmd_args(spec.editor, editor, "-c", src)
+    return plan, cmd_args(spec.editor, editor, "-c", src), inputs

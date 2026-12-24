@@ -210,11 +210,17 @@ Defined in [`rules/providers.bzl`](../rules/providers.bzl) and [`rules/artifacts
 
 | Provider / Record | Emitted by | Fields & purpose |
 | --- | --- | --- |
-| `CppModuleInfo` | `cxx_module` | `compiler: str` (`"clang"` \| `"gcc"`), `index: DynamicValue` (resolves to `[ModuleIndex, ModuleCommands]`). Cross-compiler imports fail during analysis. |
+| `CppModuleInfo` | `cxx_module` | `compiler: str` (`"clang"` \| `"gcc"`), `index: DynamicValue` (resolves to `[ModuleIndex, ModuleCommands]`). Analysis also provides `owners` (all reachable module labels), `visible` (selectable name to dynamic handle) and `slots` (declared BMIs by primary name and short path). Cross-compiler imports fail during analysis. |
 | `ModuleIndex` | Dynamic action or `standard_module` | `primaries: dict[str, CppModule]`, `owners: dict[str, str]`. Publishes visible module names separately from hidden transitive BMI inputs (`CppModule.inputs`). |
 | `ModuleCommands` | Dynamic action | `arguments: dict[str, cmd_args]`. Full compiler command per unit with artifact dependencies and header tags attached (unlike text-only response files). Consumed by BXL tools such as `cmk lint`, `cmk prepare` and `cmk compdb`. |
 | `ModuleCompilationInfo` | `cxx_module`, `cxx_module_binary` | `source_command: cmd_args`, `commands: DynamicValue`, `headers: list[Artifact]`, `graph: ModuleSources` (tset of `ModuleSourceNode(label, module, sources, deps, exported_deps, plan)`). Consumed by `cmk modules check`, `cmk impact`, and `cmk check`. |
 | `CppModule` *(record)* | `artifacts.bzl` | `owner: str`, `bmi: Artifact`, `inputs: dict[str, Artifact]` (transitive BMIs needed to deserialize `bmi`). |
+
+Resolving `CppModuleInfo.index` requests the full public index, including
+forwarded names. Resolving `ModuleCompilationInfo.commands` only requests
+the module indices needed by this target's sources. Use the latter for
+editor queries. The [planner](architecture.md#demand-for-a-module-index)
+selects dependencies per target, including for single-file subtargets.
 
 For an editor that builds its own modules, use
 `cmd_args(info.source_command, "-c", entry.src)` with `info` from
@@ -284,6 +290,7 @@ Every `cpp_scan`, `check` and `cpp_compile` action runs through `ModuleTools.dep
 | Manifest unit tests | `python3 -m unittest discover -s tests` | `rules/stdlib.py` manifest version checks, `local-arguments.system-include-directories`, duplicate/missing entries. |
 | Clang smoke consumer | `./tests/buck2 run //tests:consumer -c smoke.prefix=/opt/llvm` | Minimal Prelude `cxx_library` + `cxx_module` (interface & implementation partitions + `import std;`) + `cxx_module_binary` using Clang + libc++. |
 | GCC smoke consumer | `./tests/buck2 run //tests:consumer -c smoke.compiler=gcc` | Same consumer graph compiled with GCC and `libstdc++.modules.json`. |
+| Demand-driven imports | `python3 tests/demand.py -c smoke.prefix=/opt/llvm` or `python3 tests/demand.py -c smoke.compiler=gcc` | Verifies skipped generators, changes to imports, forwarding, visibility, duplicate owners, BXL queries and full links. |
 | Compiler compatibility probes | `python3 tests/compat/probe.py --clang /usr/bin/clang++ [--gcc /usr/bin/g++] [--extended]` | Emits JSONL compatibility records testing mismatched flags (`-fno-exceptions`, `-fno-rtti`, `-fshort-enums`, `-fPIC`, `-march`, ASan field padding, etc.), stale indirect CMIs, and OpenMP across compilers. |
 
 CI workflow [`.github/workflows/compat.yml`](../.github/workflows/compat.yml) runs the unit tests, Clang 18 compat smoke probe, Clang 23.1.8-2 Buck2 consumer (`ubuntu-24.04`), and GCC 16 Buck2 consumer (`fedora:45`).

@@ -46,6 +46,8 @@ jobs:
             '//tests:math[check][square.cc]' '//tests:consumer[check][main.cc]'
       - name: Build an independent module consumer
         run: ./tests/buck2 run //tests:consumer -c smoke.prefix="$LLVM_PREFIX"
+      - name: Check demand-driven imports
+        run: python3 tests/demand.py -c smoke.prefix="$LLVM_PREFIX"
   gcc:
     runs-on: ubuntu-24.04
     container: fedora:45
@@ -64,3 +66,4 @@ jobs:
           g++ --version
           ./tests/buck2 --version
           ./tests/buck2 run //tests:consumer -c smoke.compiler=gcc
+          python3 tests/demand.py -c smoke.compiler=gcc

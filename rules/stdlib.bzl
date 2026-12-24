@@ -18,7 +18,7 @@ def _impl(ctx):
     command = cmd_args(python, "-B", ctx.attrs._stdlib, compiler.compiler_type, name,
                        compiler.compiler, compiler_flags(compiler), "-fPIC", "--")
     if gcc:
-        mapper = gcc_mapper(ctx.actions, name, inputs, name, bmi.as_output())
+        mapper = gcc_mapper(ctx.actions, name, inputs, name, bmi)
         command.add("-fmodules", "-fmodule-only", "-c", mapper, cmd_args(hidden = bmi.as_output()))
     else:
         for key, artifact in inputs.items():

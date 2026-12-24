@@ -164,14 +164,14 @@ def _impl(ctx):
     subtargets["full-compilation-database"] = [database]
     if owner:
         providers = _library(ctx, outputs.objects, subtargets, gcno = outputs.gcno, diagnostics = outputs.diagnostics)
-        providers.append(CppModuleInfo(compiler = backend, index = outputs.index))
+        providers.append(outputs.info)
     else:
         if outputs.diagnostics:
             subtargets["check"], _ = check_sub_target(ctx, outputs.diagnostics, error_handler = get_cxx_toolchain_info(ctx).cxx_error_handler)
         providers = _executable(ctx, outputs.objects, subtargets, gcno = outputs.gcno)
     providers.append(make_compilation_db_info(entries, [], get_cxx_toolchain_info(ctx), get_cxx_platform_info(ctx)))
     providers.append(ModuleCompilationInfo(
-        source_command = spec.editor, commands = outputs.index,
+        source_command = spec.editor, commands = outputs.commands,
         headers = ctx.attrs.unit_headers, graph = outputs.graph,
     ))
     return providers

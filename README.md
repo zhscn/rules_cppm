@@ -76,6 +76,8 @@ python3 -m unittest discover -s tests
 ./tests/buck2 build '//tests:math[check]' '//tests:consumer[check]' -c smoke.prefix=/opt/llvm
 ./tests/buck2 run //tests:consumer -c smoke.prefix=/opt/llvm
 ./tests/buck2 run //tests:consumer -c smoke.compiler=gcc
+python3 tests/demand.py -c smoke.prefix=/opt/llvm
+python3 tests/demand.py -c smoke.compiler=gcc
 python3 tests/compat/probe.py --clang /usr/bin/clang++
 ```
 

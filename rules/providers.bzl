@@ -21,6 +21,10 @@ ModuleIndex = provider(fields = {
 CppModuleInfo = provider(fields = {
     "compiler": provider_field(str, default = "clang"),
     "index": provider_field(DynamicValue),
+    # Expose names during analysis. Only visible names can request an index.
+    "owners": provider_field(dict[str, str]),
+    "visible": provider_field(dict[str, DynamicValue]),
+    "slots": provider_field(dict[str, dict[str, Artifact]]),
 })
 
 # A response file alone cannot express the artifact dependencies of a command.

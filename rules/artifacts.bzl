@@ -13,7 +13,7 @@ def gcc_mapper(actions, path, inputs, name = None, output = None):
     # Writing paths does not read the files. Only compilation owns the output.
     lines = [cmd_args(bmi, format = key + " {}") for key, bmi in inputs.items()]
     if output:
-        lines.append(cmd_args(output.as_input(), format = name + " {}"))
+        lines.append(cmd_args(output, format = name + " {}"))
     mapper, _ = actions.write("mappers/" + path + ".map", cmd_args(lines, "", delimiter = "\n"), allow_args = True)
     return cmd_args(mapper, format = "-fmodule-mapper={}", hidden = inputs.values())
 

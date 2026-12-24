@@ -127,14 +127,17 @@ conditional imports, may only be known after running the scanner.
 1. The [native adapter](../rules/native.bzl) gives Prelude the
    declared object artifacts. The selected toolchain and header providers
    supply the command used for both scanning and compilation.
-2. The [dynamic action](../rules/modules.bzl) reads P1689 scans
-   and dependency indices. It resolves names, diagnoses conflicts and
-   schedules units in import order. For an implementation partition with
+2. Analysis combines declared module names, owning labels and configured
+   BMI handles. It rejects conflicting providers, even for names no source
+   imports. Only direct and explicitly forwarded names are candidates.
+3. The [planner](../rules/modules.bzl) reads this target's P1689 scans,
+   checks visibility and requests indices for the external names used
+   by its units. It schedules units in import order. For an implementation partition with
    no importers, [Clang emits only an object](../rules/compile.bzl), even
    for a `.cppm` file. GCC also emits a compiled module interface (`.gcm`)
    for every partition. The `[plan]` report records `unused-partition` for
    the Clang case and `gcc-partition` for the GCC case.
-3. Prelude uses the resulting objects for native links. In the cmk starter,
+4. Prelude uses the resulting objects for native links. In the cmk starter,
    the application and both tests reuse the same Debug module. The mtest
    runner links the whole module archive and reads only that module's
    registration section. It can isolate each case in a fresh process and
@@ -148,6 +151,37 @@ native and module consumers two ways to select an implementation. Repeatedly
 flattening inherited flags at each intermediate target can also multiply
 one header requirement across a diamond. Reuse Prelude providers and
 Buck2 transitive sets, preserving intentional flag order and repetition.
+
+### Demand for a module index
+
+Suppose an executable declares dependencies on `net` and `storage`, and
+its only source imports `net`. Building its object requests the scans for
+the executable and the imports needed through `net`. If nothing else needs
+`storage`, the object can be built before its module sources are generated.
+A final link can still request both libraries. Buck2 also analyzes every
+declared dependency, and a generated header required for preprocessing
+remains a scan input.
+
+The selection applies to the union of imports in one target. Scanning all
+its units lets the planner detect duplicate local providers and find every
+importer of an implementation partition. A single-file request can therefore
+observe an import in a sibling source. An explicit query for the full public
+index requests forwarded names too.
+
+Buck2 resolves every `dynattrs.dynamic_value()` before invoking a callback.
+The first callback receives a plain map of handles. It passes only the
+selected handles to a nested dynamic action. Each forwarded name points
+to the original producer, so requesting that name can bypass the forwarding
+target's own scan.
+
+A nested action can bind declared outputs, but its returned providers belong
+to that invocation. For targets with module dependencies, a private
+`bindings.json` records each unit's emitted name and its BMI input names
+and short paths. A reader of the index or editor commands maps those paths
+back to declared Buck2 artifacts within each configured owner. This preserves
+hidden partition inputs and compiler dependency tracking. Leaf modules
+return their providers directly. The extra metadata read trades some work
+along an active dependency chain for fewer scans on unused branches.
 
 ### Object metadata at the Prelude boundary
 

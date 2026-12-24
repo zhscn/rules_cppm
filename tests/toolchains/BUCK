@@ -1,3 +1,4 @@
+load("@prelude//toolchains:genrule.bzl", "system_genrule_toolchain")
 load("@prelude//toolchains:cxx.bzl", "system_cxx_toolchain")
 load("@prelude//toolchains:python.bzl", "system_python_bootstrap_toolchain")
 load("@rules_cppm//:toolchain.bzl", "module_toolchain")
@@ -8,6 +9,7 @@ tools = prefix + "/bin/"
 driver = tools + ("g++" if gcc else "clang++")
 runtime = [] if gcc else ["-stdlib=libc++"]
 
+system_genrule_toolchain(name = "genrule", visibility = ["PUBLIC"])
 system_python_bootstrap_toolchain(name = "python_bootstrap", visibility = ["PUBLIC"])
 system_cxx_toolchain(
     name = "cxx",

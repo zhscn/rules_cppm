@@ -2,6 +2,13 @@
 
 ## Who can use a dependency
 
+When diagnosing a build, distinguish declared dependencies from scanned imports.
+Rules with demand-driven planning analyze all declared dependencies and scan
+all units in the requested target. They resolve external module indices only
+for imports used by those units. Check `[plan]` and `buck2 log what-ran` after
+a single-object build. A full link or a query of the complete public index can
+request additional dependencies.
+
 Work back from a real consumer. Suppose `app` imports `net` and `net` uses `codec`.
 
 - If only `net` uses `codec`, put it in the `deps` of `net`. The compiler may still need

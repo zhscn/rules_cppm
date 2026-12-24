@@ -53,8 +53,8 @@ def module_outputs(ctx, spec, children):
         path: cmd_args(outputs["flags/" + path].as_input(), format = "@{}")
         for path in spec.sources
     }
-    index = plan_modules(ctx, spec, children, outputs)
+    info, commands = plan_modules(ctx, spec, children, outputs)
     return struct(
-        subtargets = sub, index = index, graph = graph,
+        subtargets = sub, info = info, commands = commands, graph = graph,
         objects = objects, gcno = gcno, flags = flags, diagnostics = diagnostics,
     )

@@ -189,6 +189,12 @@ for each additional tested module in a package.
 - Each module registers cases in a separate linker section. Only its
   runner uses whole-archive linking to retain unreferenced partitions.
   Check case selection with `./buck2 run //math:unit -- --filter opposite`.
+  Use `--exact` for full names or `--id` with the first field from `--list-ids`.
+  IDs use the compiled path and line. Refresh them after source edits.
+- Cases run sequentially in one process by default. Use
+  `./buck2 run //math:unit -- --isolate --timeout 5s` to continue after
+  a signal, premature exit or timeout. The runner enforces the limit per
+  case. Buck2 still schedules one test target for the module.
 - Give the GoogleTest API test a `cxx_module_binary` and keep its entry
   point out of the module sources. Add `GTEST_MAIN` from the same helper
   to its dependencies. Run it with Prelude's `sh_test` in all modes.

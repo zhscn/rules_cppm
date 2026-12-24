@@ -84,7 +84,9 @@ in every mode. For private helpers, use the cmk starter's `mtest_module`
 from `//buck/testing:defs.bzl`. It adds `//math:unit` in Debug. Keep
 `MTEST_CASE` behind `ENABLE_TEST` in implementation partitions.
 The application and both tests reuse the same Debug module objects.
-List cases with `./buck2 run //math:unit -- --list`. A unit run with
+List cases with `./buck2 run //math:unit -- --list-ids`. Use `--id file:line`
+to select a registration. To diagnose crashes or hangs, pass
+`--isolate --timeout 5s` to the unit runner after `--`. A unit run with
 zero matching cases fails. Check Buck2's test count because a target
 filter can produce `NO TESTS RAN`. See
 [workspace setup](references/workspace.md#declare-targets-and-sources).

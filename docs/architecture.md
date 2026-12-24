@@ -137,7 +137,9 @@ conditional imports, may only be known after running the scanner.
 3. Prelude uses the resulting objects for native links. In the cmk starter,
    the application and both tests reuse the same Debug module. The mtest
    runner links the whole module archive and reads only that module's
-   registration section. Editor commands carry their generated sources
+   registration section. It can isolate each case in a fresh process and
+   enforce a per-case timeout. Both modes use the same executable and one
+   Prelude test target. Editor commands carry their generated sources
    and imported BMIs so a cold index can work before the final link.
 
 This division lets the module planner concentrate on information that

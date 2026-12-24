@@ -16,9 +16,9 @@ and the linker selected an implementation built with different macros.
 Would a project still need this feature if it used no named modules?
 If so, start with Prelude or the project's own configuration. For example,
 the [cmk template](https://github.com/zhscn/clangup/blob/main/templates/buck2/common/math/BUCK)
-builds a unit test with GoogleTest cases in implementation partitions.
-A separate integration test imports the ordinary module. The module planner sees
-ordinary configured compiler flags and dependencies.
+uses its bundled mtest module for private cases in implementation
+partitions. A separate GoogleTest program imports the public API. The
+module planner sees ordinary configured compiler flags and dependencies.
 
 Keep the decisions that depend on discovered imports in the rule cell.
 An implementation partition illustrates the boundary. The project selects
@@ -135,11 +135,10 @@ conditional imports, may only be known after running the scanner.
    for every partition. The `[plan]` report records `unused-partition` for
    the Clang case and `gcc-partition` for the GCC case.
 3. Prelude uses the resulting objects for native links. In the cmk starter,
-   the application and both tests reuse the same Debug module. The project
-   enables whole-archive linking to retain registered cases and filters
-   the unit runner to the module's own GoogleTest suite.
-   Editor commands carry their generated
-   sources and imported BMIs so a cold index can work before the final link.
+   the application and both tests reuse the same Debug module. The mtest
+   runner links the whole module archive and reads only that module's
+   registration section. Editor commands carry their generated sources
+   and imported BMIs so a cold index can work before the final link.
 
 This division lets the module planner concentrate on information that
 arrives after analysis. Reconstructing a parallel link graph would give

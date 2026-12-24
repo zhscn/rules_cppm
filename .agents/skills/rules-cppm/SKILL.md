@@ -79,14 +79,14 @@ build to verify linking. To check dependency sources too, use
 ```
 
 Pass program arguments after `--`, as in `./buck2 run //app:app -m release -- --help`.
-Use `./buck2 test //math:integration` for the public API in every mode.
-For private helpers, use the cmk starter's `tested_cxx_module` from
-`//buck/testing:defs.bzl`. It adds `//math:unit` in Debug. Keep inline
-GoogleTest cases behind `ENABLE_TEST` in implementation partitions.
+Use `./buck2 test //math:integration` for the GoogleTest public API test
+in every mode. For private helpers, use the cmk starter's `mtest_module`
+from `//buck/testing:defs.bzl`. It adds `//math:unit` in Debug. Keep
+`MTEST_CASE` behind `ENABLE_TEST` in implementation partitions.
 The application and both tests reuse the same Debug module objects.
-Check the suite with `./buck2 run //math:unit -- --gtest_list_tests`.
-A unit run with zero matching cases fails. Also check Buck2's test
-count because a target filter can produce `NO TESTS RAN`. See
+List cases with `./buck2 run //math:unit -- --list`. A unit run with
+zero matching cases fails. Check Buck2's test count because a target
+filter can produce `NO TESTS RAN`. See
 [workspace setup](references/workspace.md#declare-targets-and-sources).
 
 Both presets support tests. Release uses ThinLTO

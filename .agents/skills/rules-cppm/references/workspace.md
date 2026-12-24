@@ -109,10 +109,11 @@ test, configure Prelude's `remote_execution` on `cxx_test` or `sh_test` and decl
 resources. Follow the [remote test example](https://github.com/zhscn/clangup/blob/main/docs/buck2/modules.md#run-tests-on-a-worker).
 
 Workers need compatible Python, headers and runtimes. A local LLVM prefix must
-exist at the same path on each worker. With an SDK artifact, Clang may record
-header paths from an earlier action's working directory in a PCM. For Clang 23,
-consider `["-Xclang", "-fmodules-embed-all-files"]` in the project toolchain's
-`cxx_flags` if those headers become unavailable. This increases PCM size.
+exist at the same path on each worker. Clang can record temporary paths from an earlier
+action in a PCM. The starter's remote platform enables
+`-Xclang -fmodules-embed-all-files` to carry inputs across actions.
+Apply the same flags to custom platforms that need portable PCMs.
+
 See the [worker setup guide](https://github.com/zhscn/clangup/blob/main/docs/buck2/workspace.md#remote-execution-and-shared-caching).
 
 ## Where to make changes
@@ -124,8 +125,9 @@ See the [worker setup guide](https://github.com/zhscn/clangup/blob/main/docs/buc
 | Root `PACKAGE` | Defaults and preset aliases registered with `cpp_config()` |
 | `buck/config/` | Project constraints, defaults, modifier aliases, and configuration constructor |
 | `buck/toolchains/` | `BUCK` registers toolchains. `defs.bzl` maps constraints to compile and link arguments. |
-| `buck/testing/` | Project helper and GoogleTest suite runner |
+| `buck/testing/` | Inline test helper and GoogleTest entry point selection |
 | `math/BUCK` | Module, partition unit tests and public API test |
+| `vendor/mtest/` | Bundled unit test module, macros and runner |
 | `vendor/gtest/BUCK` | Pinned GoogleTest sources and runner |
 | `buck/rules_cppm/` | Module rules, toolchain interface, and helper scripts |
 | `buck/config/backend.bzl` | Compiler-specific constraints and aliases for Clang or GCC |
@@ -176,22 +178,21 @@ existing constructor can reuse `cpp_aliases()` from `//buck/config:defs.bzl`.
 
 For [module tests](https://github.com/zhscn/clangup/blob/main/docs/buck2/modules.md#module-tests),
 follow the [starter](https://github.com/zhscn/clangup/blob/main/templates/buck2/common/math/BUCK).
-Load `tested_cxx_module` from `//buck/testing:defs.bzl` for inline cases.
+Load `mtest_module` from `//buck/testing:defs.bzl` for inline cases.
 Pass ordinary module attributes and `tests = [":integration"]`. The helper
 adds a `cxx_test` named `unit` in Debug. Set `unit` to a distinct target name
 for each additional tested module in a package.
 
-- Include GoogleTest in the global module fragment of an implementation
-  partition. Place the case after the helper and guard both the include
-  and the case with `#ifdef ENABLE_TEST`. Debug selects this private flag,
-  GoogleTest and `link_whole` on the shared module build.
-- Assign each module one unique suite. For example, use `TEST(math, Square)`.
-  The default suite is the module name with dots replaced by underscores.
-  Set `suite` to override it. The runner excludes other suites even if the
-  linker pulls in cases from dependencies. An empty selection fails the run.
-- Give the API test a `cxx_module_binary` and keep its entry point out of
-  the module sources. Run the binary with Prelude's `sh_test` in all modes.
-  Add the `buck2_run_from_project_root` label for tests in external cells.
+- Include `<mtest/mtest.h>` in the global module fragment and write
+  `import mtest;` with the other imports. Place `MTEST_CASE("name")` after
+  the helper. Guard all three with `#ifdef ENABLE_TEST`.
+- Each module registers cases in a separate linker section. Only its
+  runner uses whole-archive linking to retain unreferenced partitions.
+  Check case selection with `./buck2 run //math:unit -- --filter opposite`.
+- Give the GoogleTest API test a `cxx_module_binary` and keep its entry
+  point out of the module sources. Add `GTEST_MAIN` from the same helper
+  to its dependencies. Run it with Prelude's `sh_test` in all modes.
+  Use `GTEST_FAIL_IF_NO_TEST_LINKED=1` in the test environment.
 - Use `cpp_config(inline_tests = False)` to disable inline tests at the root.
   In a child `PACKAGE`, load `set_inline_tests` from `//buck/config:defs.bzl`
   to override that policy for its subtree.

@@ -253,8 +253,11 @@ cxx_module_binary(
 ```
 
 - Keep the primary interface, partitions, and implementations together in one
-  `cxx_module`. Give each named module its own target. Use `cxx_module_binary` for an
-  executable that imports modules.
+  `cxx_module`. For a combined library, check that the installed rule supports
+  `modules` and pass the primary names together, for example
+  `modules = ["net", "net.http"]`. Omit `module` and list all the units in `srcs`.
+  Use separate targets for distinct flags, visibility or independent scans.
+  Use `cxx_module_binary` for an executable that imports modules.
 - Module rules require `srcs`. The default `headers` list is empty. The template uses
   `glob()` for sources and private headers. Adjust patterns for other extensions and
   separate the file lists when multiple targets share a package. For a generator with

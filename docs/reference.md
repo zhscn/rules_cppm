@@ -18,7 +18,7 @@ load("@rules_cppm//:defs.bzl", "cxx_module", "cxx_module_binary")
 
 ### `cxx_module`
 
-Compiles one named C++ module (its primary interface, interface partitions, implementation partitions, and module implementation units) and hands the resulting PIC object files to Prelude's `cxx_library_parameterized`.
+Builds one library from one or more named C++ modules. Prelude receives one set of PIC objects for archiving and linking.
 
 ```python
 cxx_module(
@@ -29,19 +29,28 @@ cxx_module(
     deps = [],
     exported_deps = [],
     tests = [],
+    modules = None,
     **kwargs,
 )
 ```
 
 | Parameter | Type | Default | Description |
 | --- | --- | --- | --- |
-| `name` | `str` | *(required)* | Target name (also the primary module name when `module` is omitted). |
+| `name` | `str` | *(required)* | Target name (also the primary module name when both name overrides are omitted). |
 | `srcs` | `list[source]` | *(required)* | Module source files (`.cppm`, `.cc`, `.cpp`, `.cxx`, generated targets, etc.). Must be non-empty with unique package-relative `short_path` values. |
-| `module` | `str \| None` | `name` | Primary C++ module name provided by this target (for example, `"example.net"`). |
+| `module` | `str \| None` | `name` | Single primary name, for example `"example.net"`. Mutually exclusive with `modules`. |
+| `modules` | `list[str] \| None` | `None` | Non-empty list of distinct primary names. Each must have one interface in `srcs`. Omit partition names. |
 | `headers` | `list[source]` | `[]` | Private headers read by this target's units. Membership is hashed so `__has_include` sees added or removed files; undeclared project header reads fail validation. |
 | `deps` | `list[dep]` | `[]` | Private module and native Prelude dependencies (not forwarded to consumers). |
 | `exported_deps` | `list[dep]` | `[]` | Dependencies whose published module names and Prelude usage/link requirements are forwarded to consumers. Pair with `export import` in C++. |
 | `tests` | `list[label]` | `[]` | Associated test targets run by `buck2 test`. |
+
+The [network library](../tests/network/BUCK) declares `modules = ["net", "net.http"]`.
+A consumer declares `deps = [":network"]` and may import either or both.
+The label `:network` does not introduce a C++ name. Imports within the
+library follow the compiler scans. Use `exported_deps` to forward names
+from other targets. Choose `archive_contents = "normal"` for a static
+archive that embeds its object files.
 
 ### `cxx_module_binary`
 
@@ -210,11 +219,18 @@ Defined in [`rules/providers.bzl`](../rules/providers.bzl) and [`rules/artifacts
 
 | Provider / Record | Emitted by | Fields & purpose |
 | --- | --- | --- |
+| `ModuleObjectsInfo` | `cxx_module` | `objects: dict[str, Artifact]` maps each local source short path to its PIC object. Excludes dependency objects. Use Prelude link providers for regular consumers. |
 | `CppModuleInfo` | `cxx_module` | `compiler: str` (`"clang"` \| `"gcc"`), `index: DynamicValue` (resolves to `[ModuleIndex, ModuleCommands]`). Analysis also provides `owners` (all reachable module labels), `visible` (selectable name to dynamic handle) and `slots` (declared BMIs by primary name and short path). Cross-compiler imports fail during analysis. |
 | `ModuleIndex` | Dynamic action or `standard_module` | `primaries: dict[str, CppModule]`, `owners: dict[str, str]`. Publishes visible module names separately from hidden transitive BMI inputs (`CppModule.inputs`). |
 | `ModuleCommands` | Dynamic action | `arguments: dict[str, cmd_args]`. Full compiler command per unit with artifact dependencies and header tags attached (unlike text-only response files). Consumed by BXL tools such as `cmk lint`, `cmk prepare` and `cmk compdb`. |
-| `ModuleCompilationInfo` | `cxx_module`, `cxx_module_binary` | `source_command: cmd_args`, `commands: DynamicValue`, `headers: list[Artifact]`, `graph: ModuleSources` (tset of `ModuleSourceNode(label, module, sources, deps, exported_deps, plan)`). Consumed by `cmk modules check`, `cmk impact`, and `cmk check`. |
+| `ModuleCompilationInfo` | `cxx_module`, `cxx_module_binary` | `source_command: cmd_args`, `commands: DynamicValue`, `headers: list[Artifact]`, `graph: ModuleSources` (tset of `ModuleSourceNode(label, module, modules, sources, deps, exported_deps, plan)`). Consumed by `cmk modules check`, `cmk impact`, and `cmk check`. |
 | `CppModule` *(record)* | `artifacts.bzl` | `owner: str`, `bmi: Artifact`, `inputs: dict[str, Artifact]` (transitive BMIs needed to deserialize `bmi`). |
+
+In a source node, `modules` lists the primary names declared by this target.
+For a single name, `module` also carries that name for path checks. It is
+empty for binaries and multi-module libraries, which have no single naming
+root. Tools that read only `module` skip automatic root-based path checks
+in that case. Use `modules` to distinguish these libraries from binaries.
 
 Resolving `CppModuleInfo.index` requests the full public index, including
 forwarded names. Resolving `ModuleCompilationInfo.commands` only requests
@@ -265,7 +281,7 @@ Every `cpp_scan`, `check` and `cpp_compile` action runs through `ModuleTools.dep
 - Unsupported compiler type (must be `"clang"` or `"gcc"`) or non-makefile header depfile mode
 - Cross-compiler module imports (`cannot import <producer> modules into <backend>`)
 - More than one P1689 rule or more than one provider per translation unit
-- A unit providing a primary module name other than the target's `module` (or any provider in a `cxx_module_binary`)
+- Empty or repeated primary names, a partition listed as a primary, or a provider outside the declared names (including any provider in a `cxx_module_binary`)
 - Missing primary module interface in a `cxx_module`
 - Duplicate providers (locally or across dependencies) or conflicting BMI artifacts for the same module name
 - Importing a module that exists transitively (`owners`) but is not visible via direct `deps` or `exported_deps`
@@ -290,7 +306,7 @@ Every `cpp_scan`, `check` and `cpp_compile` action runs through `ModuleTools.dep
 | Manifest unit tests | `python3 -m unittest discover -s tests` | `rules/stdlib.py` manifest version checks, `local-arguments.system-include-directories`, duplicate/missing entries. |
 | Clang smoke consumer | `./tests/buck2 run //tests:consumer -c smoke.prefix=/opt/llvm` | Minimal Prelude `cxx_library` + `cxx_module` (interface & implementation partitions + `import std;`) + `cxx_module_binary` using Clang + libc++. |
 | GCC smoke consumer | `./tests/buck2 run //tests:consumer -c smoke.compiler=gcc` | Same consumer graph compiled with GCC and `libstdc++.modules.json`. |
-| Demand-driven imports | `python3 tests/demand.py -c smoke.prefix=/opt/llvm` or `python3 tests/demand.py -c smoke.compiler=gcc` | Verifies skipped generators, changes to imports, forwarding, visibility, duplicate owners, BXL queries and full links. |
+| Demand-driven imports | `python3 tests/demand.py -c smoke.prefix=/opt/llvm` or `python3 tests/demand.py -c smoke.compiler=gcc` | Verifies skipped generators, changes to imports, forwarding, visibility, duplicate owners, BXL queries, multi-module archives and static, PIC and shared links. |
 | Compiler compatibility probes | `python3 tests/compat/probe.py --clang /usr/bin/clang++ [--gcc /usr/bin/g++] [--extended]` | Emits JSONL compatibility records testing mismatched flags (`-fno-exceptions`, `-fno-rtti`, `-fshort-enums`, `-fPIC`, `-march`, ASan field padding, etc.), stale indirect CMIs, and OpenMP across compilers. |
 
 CI workflow [`.github/workflows/compat.yml`](../.github/workflows/compat.yml) runs the unit tests, Clang 18 compat smoke probe, Clang 23.1.8-2 Buck2 consumer (`ubuntu-24.04`), and GCC 16 Buck2 consumer (`fedora:45`).

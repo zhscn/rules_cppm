@@ -24,7 +24,7 @@ load("@prelude//python:manifest.bzl", "create_manifest_for_entries")
 load("@prelude//unix:providers.bzl", "UnixEnv", "create_unix_env_info")
 load(":compile.bzl", "module_inputs")
 load(":outputs.bzl", "module_outputs")
-load(":providers.bzl", "CppModuleInfo", "ModuleCompilationInfo", "ModuleIndex")
+load(":providers.bzl", "CppModuleInfo", "ModuleCompilationInfo", "ModuleIndex", "ModuleObjectsInfo")
 load(":toolchain.bzl", "ModuleTools", "module_tools_dep")
 
 
@@ -144,8 +144,13 @@ def _database_entries(cc, local, sources, flags):
     ]
 
 def _impl(ctx):
-    owner = ctx.attrs.module
-    exported = ctx.attrs.exported_deps if owner else []
+    modules = getattr(ctx.attrs, "modules", None)
+    if modules != None:
+        if not modules or any([not name or ":" in name for name in modules]):
+            fail("{}: expected a non-empty list of primary module names".format(ctx.label))
+        if len(modules) != len(dedupe(modules)):
+            fail("{}: duplicate primary module name in {}".format(ctx.label, modules))
+    exported = ctx.attrs.exported_deps if modules else []
     deps = ctx.attrs.deps + exported
     children = [d for d in deps if CppModuleInfo in d]
     backend = get_cxx_toolchain_info(ctx).cxx_compiler_info.compiler_type
@@ -154,7 +159,9 @@ def _impl(ctx):
         if producer != backend:
             fail("{}: cannot import {} modules into {}".format(ctx.label, producer, backend))
     forwarded = {d.label: True for d in exported}
-    spec, cc, local = module_inputs(ctx, ctx.attrs._tools[ModuleTools], deps, [d.label in forwarded for d in children])
+    spec, cc, local = module_inputs(
+        ctx, ctx.attrs._tools[ModuleTools], modules or [], deps, [d.label in forwarded for d in children],
+    )
     outputs = module_outputs(ctx, spec, children)
     entries = _database_entries(cc, local, spec.sources, outputs.flags)
     # A module target has no separate header commands.
@@ -162,13 +169,14 @@ def _impl(ctx):
     subtargets = dict(outputs.subtargets)
     subtargets["compilation-database"] = [database]
     subtargets["full-compilation-database"] = [database]
-    if owner:
-        providers = _library(ctx, outputs.objects, subtargets, gcno = outputs.gcno, diagnostics = outputs.diagnostics)
+    if modules:
+        providers = _library(ctx, outputs.objects.values(), subtargets, gcno = outputs.gcno, diagnostics = outputs.diagnostics)
         providers.append(outputs.info)
+        providers.append(ModuleObjectsInfo(objects = outputs.objects))
     else:
         if outputs.diagnostics:
             subtargets["check"], _ = check_sub_target(ctx, outputs.diagnostics, error_handler = get_cxx_toolchain_info(ctx).cxx_error_handler)
-        providers = _executable(ctx, outputs.objects, subtargets, gcno = outputs.gcno)
+        providers = _executable(ctx, outputs.objects.values(), subtargets, gcno = outputs.gcno)
     providers.append(make_compilation_db_info(entries, [], get_cxx_toolchain_info(ctx), get_cxx_platform_info(ctx)))
     providers.append(ModuleCompilationInfo(
         source_command = spec.editor, commands = outputs.commands,
@@ -179,10 +187,13 @@ def _impl(ctx):
 _attrs = {
     "units": attrs.list(attrs.source()),
     "unit_headers": attrs.list(attrs.source()),
-    "module": attrs.string(default = ""),
     "_stdlib": attrs.dep(default = "rules_cppm//:std.compat", providers = [ModuleIndex]),
     "_tools": module_tools_dep(DefaultExecGroup),
 }
 
-module_library = make_rule(library_spec, extra_attrs = _attrs, impl_override = _impl)
+module_library = make_rule(
+    library_spec,
+    extra_attrs = dict(_attrs, modules = attrs.list(attrs.string())),
+    impl_override = _impl,
+)
 module_binary = make_rule(binary_spec, extra_attrs = _attrs, impl_override = _impl)

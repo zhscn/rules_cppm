@@ -1,0 +1,25 @@
+load("@rules_cppm//:defs.bzl", "cxx_module", "cxx_module_binary")
+
+cxx_module(
+    name = "network",
+    modules = ["net", "net.http"],
+    srcs = ["net.cppm", "api.cppm", "net.cc", "http.cppm", "http_api.cppm"],
+    archive_contents = "normal",
+    visibility = ["PUBLIC"],
+)
+
+cxx_module_binary(name = "client", srcs = ["main.cc"], deps = [":network"])
+
+cxx_module_binary(
+    name = "client_pic",
+    srcs = ["main.cc"],
+    deps = [":network"],
+    link_style = "static_pic",
+)
+
+cxx_module_binary(
+    name = "client_shared",
+    srcs = ["main.cc"],
+    deps = [":network"],
+    link_style = "shared",
+)

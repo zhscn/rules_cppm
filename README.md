@@ -39,7 +39,7 @@ module_toolchain(
 )
 ```
 
-4. Declare one `cxx_module` per named module (with its partitions and implementation units in `srcs` and private headers in `headers`) and `cxx_module_binary` for executables that import modules. Use `exported_deps` when re-exporting another target's module (`export import`). Write `import std;` or `import std.compat;` directly in C++23 sources. The scanner selects the required [standard library BMIs](docs/reference.md#3-standard-library-modules) for each configuration.
+4. Declare a `cxx_module` for each library (with primary interfaces, partitions and implementation units in `srcs` and private headers in `headers`) and `cxx_module_binary` for executables that import modules. Use `exported_deps` when re-exporting another target's module (`export import`). Write `import std;` or `import std.compat;` directly in C++23 sources. The scanner selects the required [standard library BMIs](docs/reference.md#3-standard-library-modules) for each configuration.
 
 ```python
 load("@rules_cppm//:defs.bzl", "cxx_module", "cxx_module_binary")
@@ -57,10 +57,28 @@ cxx_module_binary(
 )
 ```
 
+To ship several named modules in one library, list their primary names in
+`modules`. A consumer can import either name through a single dependency.
+The [network example](tests/network/BUCK) also shows two modules with
+partitions named `:api`.
+
+```python
+cxx_module(
+    name = "network",
+    modules = ["net", "net.http"],
+    srcs = ["net.cppm", "api.cppm", "net.cc", "http.cppm", "http_api.cppm"],
+    archive_contents = "normal",
+)
+```
+
+All units in a target share compiler settings and a scan plan. Use separate
+targets for independent configuration, visibility or scan scheduling.
+
 Keep ordinary C/C++ libraries, header targets, executables, and tests in Prelude's `cxx_library`, `cxx_binary`, `prebuilt_cxx_library`, and `cxx_test`.
 
 ## Documentation
 
+- **[Upgrading Buck2 and its bundled Prelude](docs/upgrading-buck2.md)** — Compare upstream changes and verify the rules against the candidate launcher and the cmk starter.
 - **[Rule & Provider Reference](docs/reference.md)** — Exact attributes for `cxx_module`, `cxx_module_binary`, and `module_toolchain`; standard library targets; subtargets (`[check]`, `[plan]`, `[object]`, `[bmi]`, `[flags]`, `[gcno]`, `[compilation-database]`); providers for BXL tooling; action categories, depfile validation, and planner diagnostics.
 - **[Architecture & Design Principles](docs/architecture.md)** — Boundaries between project configuration, Prelude, `rules_cppm`, and the compiler; producer/consumer isolation; visibility vs. link forwarding; dynamic planning and Prelude object metadata.
 - **[Buck2 Project Guides (`clangup`)](https://github.com/zhscn/clangup/tree/main/docs/buck2)** — End-to-end user guides for the `cmk` Buck2 starter template (configurations, dependencies, linking, Split DWARF/coverage, `cmk` BXL tools, GCC 16).

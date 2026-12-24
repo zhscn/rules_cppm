@@ -28,11 +28,15 @@ def _inputs(srcs, headers, options, specific):
     options["unit_headers"] = headers
     return options
 
-def cxx_module(name, srcs, module = None, headers = [], deps = [], exported_deps = [], tests = [], **kwargs):
-    """Compile one primary interface with its partitions and implementations."""
+def cxx_module(name, srcs, module = None, headers = [], deps = [], exported_deps = [], tests = [], modules = None, **kwargs):
+    """Build one library from named modules, their partitions and implementations."""
+    if modules == None:
+        modules = [module if module != None else name]
+    elif module != None:
+        fail("{}: specify either module or modules".format(name))
     module_library(
         name = name,
-        module = module or name,
+        modules = modules,
         deps = deps,
         exported_deps = exported_deps,
         tests = tests,

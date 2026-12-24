@@ -19,8 +19,8 @@ Work back from a real consumer. Suppose `app` imports `net` and `net` uses `code
   only `net`. A C++ re-export alone can make declarations visible while leaving symbols
   from `codec` unresolved in a shared link. Test both static and shared links with an
   application that calls an out-of-line function defined in `codec`.
-- `visibility` controls who may reference a target. A `cxx_module` publishes one primary
-  module. Its partitions remain internal, so `export import :part;` needs no extra BUCK
+- `visibility` controls who may reference a target. A `cxx_module` publishes
+  all its declared primary names. Partitions remain internal, so `export import :part;` needs no extra BUCK
   dependency.
 - Put private relative-path headers in `headers` and local macros in
   `preprocessor_flags = ["-DLOCAL=1"]`. Use `raw_headers`, `public_include_directories`,

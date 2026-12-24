@@ -24,7 +24,7 @@ def resolve_units(scans, spec, available, owners):
         for entry in rule.get("provides", []):
             name = entry["logical-name"]
             primary = name.split(":")[0]
-            if primary != spec.owner:
+            if primary not in spec.modules:
                 fail("{}: unexpected provider {} in {}".format(path, name, spec.label))
             if name in local or name in available:
                 fail("{}: duplicate provider of {} at {}".format(spec.label, name, path))
@@ -34,8 +34,9 @@ def resolve_units(scans, spec, available, owners):
         for dep in imports:
             needed[dep] = True
         units[path] = Unit(name = name, interface = interface, imports = imports)
-    if spec.owner and (spec.owner not in local or not units[local[spec.owner]].interface):
-        fail("{}: missing primary interface for {}".format(spec.label, spec.owner))
+    for name in spec.modules:
+        if name not in local or not units[local[name]].interface:
+            fail("{}: missing primary interface for {}".format(spec.label, name))
 
     edges = {}
     for path, unit in units.items():

@@ -84,6 +84,28 @@ environment. PIC can change predefined macros and therefore the import
 graph. Prelude still chooses the appropriate object variants for ordinary
 libraries.
 
+## Choose the library boundary
+
+A named module owns a primary interface and its partitions. One Buck2
+target owns the source list, compiler settings and native link requirements
+of a library. When several modules belong in one archive or shared object,
+list the primary names in `modules` on that target. The names are available
+during analysis, before any generated source exists. Each name points to
+one local index. P1689 assigns each provider to a unit and the planner
+checks each primary interface against the declaration. The full names
+`net:api` and `net.http:api` identify separate partitions.
+
+The [network example](../tests/network/BUCK) gives Prelude one object
+per source. Consumers that depend on both modules still have a single
+native dependency. `ModuleObjectsInfo` lets a packaging rule inspect
+the owned objects directly. Linking both these objects and the original
+library risks duplicate definitions and bypasses Prelude's link choices.
+
+Use separate targets when names need different audiences, compiler flags
+or independent scan scheduling. All units of a combined library participate
+in discovery. An object request can still skip compiling an unrelated
+sibling BMI. A full archive needs every owned object.
+
 ## Follow each dependency to its consumer
 
 Suppose `app` imports `net` and `net` imports `types`. Several different
@@ -230,6 +252,8 @@ root. When Buck2 supplies LLVM, the directory artifact is an input to each
 action that uses it. Host headers and runtimes still affect compatibility.
 
 ## How to evaluate a change
+
+For a Buck2 version change, follow the [Prelude upgrade guide](upgrading-buck2.md).
 
 Start with a small graph that would give the wrong result if the proposed
 boundary were wrong. Run it with the

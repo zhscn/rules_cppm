@@ -20,7 +20,9 @@ trusted workspaces, use `cmk modules check //app:app -m release` to inspect modu
 dependencies and re-exports. Build, run, and test with the project's Buck2.
 
 Prefer Prelude's `cxx_library`, `cxx_binary`, and `prebuilt_cxx_library` for ordinary C++.
-Put one named module and its partitions in each `cxx_module`. Specify `srcs` and declare
+Use `cxx_module` for a library. Keep each module's partitions with its primary.
+When the local macro supports `modules`, use `modules = ["net", "net.http"]`
+for names that share a library and scan plan. Specify `srcs` and declare
 private headers in `headers`. Both lists can use project-defined `glob()` patterns. Use
 `cxx_module_binary` for executables that import modules. Pair cross-target `export import`
 declarations with [`exported_deps`](references/deps.md#who-can-use-a-dependency). Write
@@ -127,6 +129,8 @@ sources and headers in place. Use `cmk fmt --diff` for a preview. See
 
 ## Make project changes
 
+When upgrading Buck2, follow the
+[Prelude upgrade guide](https://github.com/zhscn/rules_cppm/blob/main/docs/upgrading-buck2.md).
 Consumers usually copy only the rules directory. Check its version first. For scanning,
 import visibility, and BMI scheduling, consult the
 [rules_cppm architecture](https://github.com/zhscn/rules_cppm/blob/main/docs/architecture.md).

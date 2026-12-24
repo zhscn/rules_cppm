@@ -12,17 +12,16 @@ load(":artifacts.bzl", "CppModule", "gcc_mapper", "import_inputs")
 load(":build_types.bzl", "BuildInputs")
 load(":toolchain.bzl", "clang_scanner", "module_cache_upload")
 
-def module_inputs(ctx, tools, deps, forward):
+def module_inputs(ctx, tools, modules, deps, forward):
     sources = {file.short_path: file for file in ctx.attrs.units}
     if not sources or len(sources) != len(ctx.attrs.units):
         fail("{}: expected C++ sources with unique package-relative paths".format(ctx.label))
-    owner = ctx.attrs.module
     # Prelude chooses a language by extension. A .cppm-only target needs
     # a C++ extension to request the command template. No stub is compiled.
     ordinary = [s for s in sources.values() if s.extension in [".cc", ".cpp", ".cxx"]]
     model = ordinary[0] if ordinary else ctx.actions.write("language.cc", "")
     params = CxxRuleConstructorParams(
-        rule_type = "cxx_library" if owner else "cxx_binary",
+        rule_type = "cxx_library" if modules else "cxx_binary",
         headers_layout = cxx_get_regular_cxx_headers_layout(ctx),
         srcs = [CxxSrcWithFlags(file = model)],
         compiler_flags = ctx.attrs.compiler_flags,
@@ -58,14 +57,14 @@ def module_inputs(ctx, tools, deps, forward):
     if gcc:
         # P1689 tracks module edges. Make depfiles must contain only textual inputs.
         local.add("-fmodules", "-Mno-modules")
-    if owner:
+    if modules:
         local.add("-fPIC")
     spec = BuildInputs(
         allow_cache_upload = module_cache_upload(ctx, toolchain.cxx_compiler_info),
         label = str(ctx.label.raw_target()),
         tc = tools,
         gcc = gcc,
-        owner = owner,
+        modules = modules,
         forward = forward,
         sources = sources,
         command = cmd_args(cc.base_compile_cmd, cc.argsfile.cmd_form, local),

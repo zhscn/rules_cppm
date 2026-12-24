@@ -23,7 +23,7 @@ def _compile_units(actions, spec, graph, deps, outputs, stdlib):
     if "bindings" in outputs:
         actions.write_json(outputs["bindings"], bindings)
         return []
-    primaries = {spec.owner: modules[spec.owner]} if spec.owner else {}
+    primaries = {name: modules[name] for name in spec.modules}
     return [ModuleIndex(primaries = primaries, owners = graph.owners), ModuleCommands(arguments = commands)]
 
 _compile = dynamic_actions(
@@ -76,8 +76,8 @@ def _project(actions, spec, bindings, slots, owners, stdlib, local):
             primary = name.split(":")[0]
             inputs[name] = stdlib.primaries[name].bmi if name in stdlib.primaries else slots[primary][slot]
         bmi = local[path] if provided else None
-        if provided == spec.owner:
-            primaries[spec.owner] = CppModule(owner = spec.label + "/" + path, bmi = bmi, inputs = inputs)
+        if provided in spec.modules:
+            primaries[provided] = CppModule(owner = spec.label + "/" + path, bmi = bmi, inputs = inputs)
         flags = module_flags(actions, spec, path, provided, bmi, inputs)
         commands[path] = cmd_args(spec.editor, flags, "-c", spec.sources[path])
     return [ModuleIndex(primaries = primaries, owners = owners), ModuleCommands(arguments = commands)]
@@ -125,11 +125,14 @@ def plan_modules(ctx, spec, children, outputs):
         if forward:
             forwarded.update(info.visible)
     bmis = {path: outputs["bmi/" + path].as_input() for path in spec.sources}
-    if spec.owner:
-        if spec.owner in owners or spec.owner in stdlib.primaries:
-            fail("{}: duplicate provider of {}".format(spec.label, spec.owner))
-        owners[spec.owner] = spec.label
-        slots[spec.owner] = {bmi.short_path: bmi for bmi in bmis.values()}
+    # The scanner assigns units to modules later. All local names share
+    # one target's artifact namespace, including its private partitions.
+    local_slots = {bmi.short_path: bmi for bmi in bmis.values()}
+    for name in spec.modules:
+        if name in owners or name in stdlib.primaries:
+            fail("{}: duplicate provider of {}".format(spec.label, name))
+        owners[name] = spec.label
+        slots[name] = local_slots
     if candidates:
         outputs["bindings"] = ctx.actions.declare_output("bindings.json").as_output()
 
@@ -142,7 +145,7 @@ def plan_modules(ctx, spec, children, outputs):
             spec = spec, bindings = outputs["bindings"].as_input(), slots = slots, local = bmis,
             owners = owners, stdlib = stdlib,
         ))
-    if not spec.owner:
+    if not spec.modules:
         return None, local
 
     # Explicit index queries include all forwarded primaries. Ordinary
@@ -151,7 +154,8 @@ def plan_modules(ctx, spec, children, outputs):
     if forwarded:
         index = ctx.actions.dynamic_output_new(_publish_index(local = local, forwarded = forwarded))
     visible = dict(forwarded)
-    visible[spec.owner] = local
+    for name in spec.modules:
+        visible[name] = local
     info = CppModuleInfo(
         compiler = "gcc" if spec.gcc else "clang",
         index = index,

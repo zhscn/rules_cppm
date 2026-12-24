@@ -20,12 +20,13 @@ def module_outputs(ctx, spec, children):
         if export:
             forward.append(label)
     entry = ModuleSourceNode(
-        label = spec.label, module = spec.owner, sources = spec.sources,
+        label = spec.label, sources = spec.sources, modules = spec.modules,
+        module = spec.modules[0] if len(spec.modules) == 1 else "",
         deps = deps, exported_deps = forward, plan = plan,
     )
     graph = ctx.actions.tset(ModuleSources, value = entry, children = graphs)
     sub = {"plan": [DefaultInfo(default_output = plan)]}
-    objects = []
+    objects = {}
     gcno = []
     toolchain = get_cxx_toolchain_info(ctx)
     diagnostics = {}
@@ -45,7 +46,7 @@ def module_outputs(ctx, spec, children):
         for path in spec.sources:
             file = ctx.actions.declare_output("units/" + path + suffix, has_content_based_path = False)
             if kind == "object":
-                objects.append(file)
+                objects[path] = file
             outputs[kind + "/" + path] = file.as_output()
             units[path] = [DefaultInfo(default_output = file)]
         sub[kind] = [DefaultInfo(sub_targets = units)]

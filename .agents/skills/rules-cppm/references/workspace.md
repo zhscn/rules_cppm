@@ -3,9 +3,9 @@
 ## Create or integrate a project
 
 [rules_cppm](https://github.com/zhscn/rules_cppm) provides module rules under `rules/`.
-cmk embeds a project template, fetches the rules with Git, and copies them into
-`buck/rules_cppm/`. It selects the latest stable tag by default. Pin a version with
-`--buck2=v0.5.0`. Build the resulting workspace directly with Buck2.
+cmk copies a cached project template and fetches the latest stable rules
+with Git. Pin a version with `--buck2=v0.7.0`. Read the tag and commit in
+`buck/rules_cppm/VERSION`. Buck2 builds directly from the local copy.
 
 Choose a new directory outside existing Buck2 workspaces. Use these commands for Clang or
 add `--gcc` at project creation for GCC.
@@ -69,7 +69,7 @@ keeps local-only actions such as editor response files on the host. Keep the
 default platform local. Selecting the platform alone omits the preference
 that sends archiving and linking to workers. To adopt the preset in an older
 starter, copy `remote` and `buck/platforms/` from the
-[cmk template](https://github.com/zhscn/clangup/tree/main/buck2/template)
+[cmk template](https://github.com/zhscn/clangup/tree/main/templates/buck2)
 after checking for existing platform definitions.
 
 Configure a trusted service in `~/.buckconfig.d/remote`. A checkout's
@@ -105,7 +105,7 @@ the same revision with matching inputs and configuration in a fresh worktree.
 
 After `./buck2 test @remote //math:math`, inspect `test.run` separately. The starter
 builds the runner with the selected platform and runs it locally. For a self-contained
-test, configure Prelude's `remote_execution` via `test_kwargs` and declare runtime
+test, configure Prelude's `remote_execution` on `cxx_test` or `sh_test` and declare runtime
 resources. Follow the [remote test example](https://github.com/zhscn/clangup/blob/main/docs/buck2/modules.md#run-tests-on-a-worker).
 
 Workers need compatible Python, headers and runtimes. A local LLVM prefix must
@@ -124,7 +124,9 @@ See the [worker setup guide](https://github.com/zhscn/clangup/blob/main/docs/buc
 | Root `PACKAGE` | Defaults and preset aliases registered with `cpp_config()` |
 | `buck/config/` | Project constraints, defaults, modifier aliases, and configuration constructor |
 | `buck/toolchains/` | `BUCK` registers toolchains. `defs.bzl` maps constraints to compile and link arguments. |
-| `buck/testing/` | Inline test macros, registration header, and runner |
+| `buck/testing/` | Project helper and GoogleTest suite runner |
+| `math/BUCK` | Module, partition unit tests and public API test |
+| `vendor/gtest/BUCK` | Pinned GoogleTest sources and runner |
 | `buck/rules_cppm/` | Module rules, toolchain interface, and helper scripts |
 | `buck/config/backend.bzl` | Compiler-specific constraints and aliases for Clang or GCC |
 | Package `BUCK` files | Targets, sources, generated files, dependencies, and visibility |
@@ -165,30 +167,41 @@ load("@rules_cppm//:toolchain.bzl", "module_toolchain")
 module_toolchain(name = "modules", prefix = "/opt/llvm", visibility = ["PUBLIC"])
 ```
 
-For ordinary or inline tests, register `noop_test_toolchain(name = "test", ...)` and
+For `cxx_test` or `sh_test`, register `noop_test_toolchain(name = "test", ...)` and
 `remote_test_execution_toolchain(name = "remote_test_execution", ...)` as in the
-[template](https://github.com/zhscn/clangup/blob/main/buck2/template/buck/toolchains/common.bzl).
+[template](https://github.com/zhscn/clangup/blob/main/templates/buck2/common/buck/toolchains/common.bzl).
 Use a `prefix` from the same LLVM installation as the C++ compiler. To adopt template
 presets, bring in `buck/config/`, `buck/toolchains/`, and the root `PACKAGE` together. An
 existing constructor can reuse `cpp_aliases()` from `//buck/config:defs.bzl`.
 
-Copy `buck/testing/` if needed. In `defs.bzl`, point `_ENABLED` at the project's
-constraint value, which defaults to `//buck/config:tests[on]` in the root cell. Inline
-tests compile in the original module translation unit. A test-only `prebuilt_cxx_library`
-uses `link_whole` to pull every member from `[static-pic]` so the linker retains objects
-containing only test registration. Prelude's `cxx_test` depends directly on that archive
-target and the module dependencies. The archive forwards `exported_linker_flags` and
-`exported_post_linker_flags` to the test. Pass
-test-specific `deps`, `linker_flags`, `binary_linker_flags`, or environment settings
-through `test_kwargs`. For shared libraries, run a real consumer to verify symbols and
-loader paths.
+For [module tests](https://github.com/zhscn/clangup/blob/main/docs/buck2/modules.md#module-tests),
+follow the [starter](https://github.com/zhscn/clangup/blob/main/templates/buck2/common/math/BUCK).
+Load `tested_cxx_module` from `//buck/testing:defs.bzl` for inline cases.
+Pass ordinary module attributes and `tests = [":integration"]`. The helper
+adds a `cxx_test` named `unit` in Debug. Set `unit` to a distinct target name
+for each additional tested module in a package.
+
+- Include GoogleTest in the global module fragment of an implementation
+  partition. Place the case after the helper and guard both the include
+  and the case with `#ifdef ENABLE_TEST`. Debug selects this private flag,
+  GoogleTest and `link_whole` on the shared module build.
+- Assign each module one unique suite. For example, use `TEST(math, Square)`.
+  The default suite is the module name with dots replaced by underscores.
+  Set `suite` to override it. The runner excludes other suites even if the
+  linker pulls in cases from dependencies. An empty selection fails the run.
+- Give the API test a `cxx_module_binary` and keep its entry point out of
+  the module sources. Run the binary with Prelude's `sh_test` in all modes.
+  Add the `buck2_run_from_project_root` label for tests in external cells.
+- Use `cpp_config(inline_tests = False)` to disable inline tests at the root.
+  In a child `PACKAGE`, load `set_inline_tests` from `//buck/config:defs.bzl`
+  to override that policy for its subtree.
 
 When publishing a source library, keep its root `PACKAGE` and standalone development
 configuration. Load rules from `@rules_cppm//:defs.bzl` in the library's `BUCK` files.
 
-When another workspace imports the library as a cell, `cpp_config()` takes effect only at
-the consumer's workspace root. The library uses the consumer's `rules_cppm` and
-`toolchains` cells. See
+When another workspace imports the library as a cell, `cpp_config()` disables
+inline cases there and registers presets only at the consumer's workspace root.
+The library uses the consumer's `rules_cppm` and `toolchains` cells. See
 [cross-repository consumption](deps.md#consume-a-module-library-from-another-repository).
 
 Both templates support `post_link_flags` and `link_ordering`. GCC with BFD defaults to
@@ -207,11 +220,11 @@ name for its primary module. Pass `module` explicitly if the names differ.
 
 ```python
 # math/BUCK
-load("//buck/testing:defs.bzl", "tested_cxx_module")
+load("@rules_cppm//:defs.bzl", "cxx_module")
 
-tested_cxx_module(
+cxx_module(
     name = "math",
-    srcs = glob(["**/*.cppm", "**/*.cc"]),
+    srcs = glob(["**/*.cppm", "**/*.cc"], exclude = ["test.cc"]),
     headers = glob(["**/*.h", "**/*.hpp"]),
     visibility = ["//app:app"],
 )
@@ -244,11 +257,9 @@ cxx_module_binary(
 - Let scanning select `std` and `std.compat`. To verify configuration isolation, build
   two variants together and compare the `cpp_std` commands in `./buck2 log what-ran`.
   Each configuration shares one BMI per required standard module.
-- With tests enabled, `tested_cxx_module` generates `<name>-test`. It inherits the
-  module's `modifiers` and `labels`. Select test programs with `--include fast` or
-  `--exclude fast` for the `fast` label. Run `./buck2 test //math:math` and check the
-  executed case count. Use matching `-m` options for builds and tests. Check the test
-  program's configuration and dependencies with `cquery` when needed.
+- Set `labels` on the test target. Select tests with `--include fast` or `--exclude fast`
+  for the `fast` label. Check the executed test count and inspect the test program's
+  configuration and dependencies with `cquery` when needed.
 
 ## Configurations and variants
 
@@ -258,7 +269,7 @@ In a project using the template configuration, customize the root `PACKAGE` as f
 load("//buck/config:defs.bzl", "cpp_config")
 
 cpp_config(
-    defaults = ["debug", "llvm_runtime"],
+    defaults = ["debug"],
     aliases = {
         "production": ["release", "no_rtti"],
         "ci": ["debug", "asan"],
@@ -277,12 +288,11 @@ template aliases and fully qualified constraint labels.
   fixed configuration.
 - Prelude selects ordinary library objects according to link requirements. Clang module
   producers use PIC consistently within a configuration. The `debug` preset selects debug
-  hardening, disables LTO, and enables tests. The `release` preset selects `opt` and fast
-  hardening and disables tests. Clang uses ThinLTO for Release. GCC selects `full_lto`
-  (`-flto`), libstdc++, BFD and libgcc. Apply overrides such as `-m tests` and
-  `-m no_lto` after the preset.
+  hardening and disables LTO. The `release` preset selects `opt` and fast hardening.
+  Clang uses ThinLTO for Release. GCC selects `full_lto` (`-flto`), libstdc++, BFD
+  and libgcc. Apply overrides such as `-m no_lto` after the preset.
 - The template defaults to C++23. Choose `standard = "20"` or `standard = "26"` in
-  `default_toolchains` or `gcc_toolchains`. Clang's default `llvm_runtime`
+  `default_toolchains` or `gcc_toolchains`. On Linux, Clang's `llvm_runtime`
   combines libc++, LLD, compiler-rt, and libgcc_s. `system_runtime` switches several
   settings together. `libstdcxx` changes only the standard library. Check system linker
   support for LTO and use `-m lld` or `-m no_lto` if needed.

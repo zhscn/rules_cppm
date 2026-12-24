@@ -4,7 +4,7 @@ Buck2 rules for C++20/23/26 named modules on Linux with **Clang** or **GCC** and
 
 ## Start a standalone project
 
-[`cmk`](https://github.com/zhscn/clangup) creates a Buck2 workspace with a DotSlash launcher, presets, Clang or GCC toolchains, and inline tests. It copies a pinned `rules_cppm` release into `buck/rules_cppm/`. Choose one of the following commands.
+[`cmk`](https://github.com/zhscn/clangup) creates a Buck2 workspace with a DotSlash launcher, presets, Clang or GCC toolchains, and [unit and integration tests](https://github.com/zhscn/clangup/blob/main/docs/buck2/modules.md#module-tests). It copies a pinned `rules_cppm` release into `buck/rules_cppm/` and records the tag and commit in `buck/rules_cppm/VERSION`. Choose one of the following commands.
 
 ```sh
 cmk new demo --buck2              # Clang starter with the latest stable rules_cppm release

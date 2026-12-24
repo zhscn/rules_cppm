@@ -15,11 +15,10 @@ and the linker selected an implementation built with different macros.
 
 Would a project still need this feature if it used no named modules?
 If so, start with Prelude or the project's own configuration. For example,
-a test runner needs to link every object containing a registered case.
-The [cmk template](https://github.com/zhscn/clangup/tree/main/buck2/template/buck/testing)
-uses Prelude's `cxx_test` and whole-archive linking for that purpose.
-The module rule only needs to supply the compiled objects and their
-native dependencies.
+the [cmk template](https://github.com/zhscn/clangup/blob/main/templates/buck2/common/math/BUCK)
+builds a unit test with GoogleTest cases in implementation partitions.
+A separate integration test imports the ordinary module. The module planner sees
+ordinary configured compiler flags and dependencies.
 
 Keep the decisions that depend on discovered imports in the rule cell.
 An implementation partition illustrates the boundary. The project selects
@@ -31,7 +30,7 @@ decides which compiler outputs to request.
 | Which files belong to a target | Project BUCK files supply `srcs` and private `headers` as lists, globs or generated targets |
 | Which library version to use, which dependencies to expose, which features to enable | The consuming project's cells, BUCK files and configuration |
 | How constraints select flags, runtimes and deployment defaults | The project's toolchain registration and configuration files |
-| Which modules enable inline tests and how to register cases | Project testing macro and Prelude `cxx_test` |
+| How to build and run unit and integration tests | Project constraints and Prelude `cxx_test` and `sh_test` |
 | How to build ordinary C and C++, propagate header requirements, select archives and shared libraries, and link executables | Prelude, including its C++ providers and constructors |
 | Which units provide modules, which imports are allowed and which BMIs each compiler action needs | [Module rules](../rules/) using compiler scans and declared dependencies |
 | Whether a particular BMI is readable, and which declarations an import makes visible | The C++ compiler |
@@ -135,8 +134,11 @@ conditional imports, may only be known after running the scanner.
    for a `.cppm` file. GCC also emits a compiled module interface (`.gcm`)
    for every partition. The `[plan]` report records `unused-partition` for
    the Clang case and `gcc-partition` for the GCC case.
-3. Prelude uses the resulting objects for native links. The testing template
-   links the module's PIC archive into a separate test executable. Editor commands carry their generated
+3. Prelude uses the resulting objects for native links. In the cmk starter,
+   the application and both tests reuse the same Debug module. The project
+   enables whole-archive linking to retain registered cases and filters
+   the unit runner to the module's own GoogleTest suite.
+   Editor commands carry their generated
    sources and imported BMIs so a cold index can work before the final link.
 
 This division lets the module planner concentrate on information that

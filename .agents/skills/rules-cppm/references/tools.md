@@ -141,16 +141,18 @@ for complete examples.
   shared libraries through `[shared][dwp]`. Keep thin archives for ordinary dependencies.
   Add `-m no_lto` for optimized builds and keep object paths stable. The GCC template does
   not support this mode.
-- For Clang coverage, create an empty directory with `profiles=$(mktemp -d)` and run
-  `./buck2 test //math:math -m debug -m coverage -- --env "LLVM_PROFILE_FILE=$profiles/%m-%p.profraw"`.
+- Clang writes `.coverage/%m-%p.profraw` by default. To isolate one run,
+  create an empty directory with `profiles=$(mktemp -d)` and run
+  `./buck2 test //math:integration -m debug -m coverage -- --env "LLVM_PROFILE_FILE=$profiles/%m-%p.profraw"`.
   Merge profiles with `llvm-profdata merge -sparse`. Give `llvm-cov` the test executable
   from the same configuration and one `-object` argument per instrumented shared library.
   Omitting a library excludes its sources from the report.
-- With GCC, enable gcov with `-m coverage`. Build `'//math:math[gcno]'` for the module's
-  coverage notes. Use the corresponding `cxx_module_binary` target's `[gcno]` for
-  dependency notes. Isolate counters with `GCOV_PREFIX`, pair each `.gcno` with the test's
+- With GCC, enable gcov with `-m coverage`. Build `'//math:math-test[gcno]'` for
+  the integration test. For `//math:unit`, build `'//math:math[gcno]'` with
+  `-m debug -m coverage`. Isolate counters with `GCOV_PREFIX`, pair each `.gcno` with the test's
   `.gcda` by directory and build, then run `gcov -t`.
-- Both templates accept `-m no_coverage` and `-m no_split_dwarf`. Cached tests may produce
+- Use `-m no_coverage` on either compiler and `-m no_split_dwarf` with Clang on Linux.
+  Cached tests may produce
   no fresh counters. Verify execution and collect remote test data separately.
 
 ## Develop rules_cppm
@@ -166,10 +168,10 @@ python3 -m unittest discover -s tests
 ./tests/buck2 run //tests:consumer -c smoke.compiler=gcc
 ```
 
-The clangup repository maintains project configuration, toolchains, test macros, and
-integration tests under `buck2/`. Change to that directory and export `CMK_RULES_CPPM` as
+The clangup repository maintains the project template under `templates/buck2/`
+and integration tests under `buck2/`. Change to that directory and export `CMK_RULES_CPPM` as
 the absolute rules checkout path and `LLVM_PREFIX` as the LLVM installation prefix. Run
-`BUCK2="$PWD/template/buck2" python3 tests/ci.py`. For GCC, run
-`RULES_CPPM_GCC=1 BUCK2="$PWD/template/buck2" python3 tests/integration.py -k test_gcc`.
+`BUCK2="$PWD/../templates/buck2/common/buck2" python3 tests/ci.py`. For GCC, run
+`RULES_CPPM_GCC=1 BUCK2="$PWD/../templates/buck2/common/buck2" python3 tests/integration.py -k test_gcc`.
 After changing the template, also create, build, and test a standalone project with cmk
 and Buck2.

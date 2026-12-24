@@ -75,21 +75,21 @@ build to verify linking. To check dependency sources too, use
 ./buck2 run //app:app -m release
 ./buck2 test //math:math -m debug
 ./buck2 test //math:math -m debug -m asan
-./buck2 test //math:math -m release -m tests
+./buck2 test //math:math -m release
 ```
 
 Pass program arguments after `--`, as in `./buck2 run //app:app -m release -- --help`.
-Test targets that register cases and check counts and failures. `NO TESTS RAN` means no
-cases executed. Associate existing tests with `cxx_module(tests = [":check"], ...)`.
+Use `./buck2 test //math:integration` for the public API in every mode.
+For private helpers, use the cmk starter's `tested_cxx_module` from
+`//buck/testing:defs.bzl`. It adds `//math:unit` in Debug. Keep inline
+GoogleTest cases behind `ENABLE_TEST` in implementation partitions.
+The application and both tests reuse the same Debug module objects.
+Check the suite with `./buck2 run //math:unit -- --gtest_list_tests`.
+A unit run with zero matching cases fails. Also check Buck2's test
+count because a target filter can produce `NO TESTS RAN`. See
+[workspace setup](references/workspace.md#declare-targets-and-sources).
 
-For inline tests, load `tested_cxx_module` from `//buck/testing:defs.bzl`, enable
-`-m tests`, and usually guard `CPP_TEST_CASE` with `#ifdef CPP_TEST`. Ordinary `cxx_test`
-and inline tests both need `toolchains//:test` and `toolchains//:remote_test_execution`.
-The template registers both. Pass environment variables with
-`test_kwargs = {"env": {"MODE": "strict"}}`. Run the target's tests, then exercise the
-consuming program to verify linking and runtime loading.
-
-The template enables tests in `debug` and disables them in `release`. Release uses ThinLTO
+Both presets support tests. Release uses ThinLTO
 with Clang and `-flto` with GCC. `-m opt` changes only the compilation mode. Each modifier
 overrides only the constraints it sets. Compare variants with
 `./buck2 build //app:app '//app:app?no_rtti'`. See
@@ -131,7 +131,7 @@ import visibility, and BMI scheduling, consult the
 If a project would still need a feature without named modules, look first at Prelude and
 project configuration. See the
 [Buck2 project guide](https://github.com/zhscn/clangup/tree/main/docs/buck2) for toolchain
-presets, inline tests, and developer commands. Use the
+presets, test targets, and developer commands. Use the
 [template development guide](https://github.com/zhscn/clangup/blob/main/docs/buck2/development.md)
 for cross-repository tests.
 

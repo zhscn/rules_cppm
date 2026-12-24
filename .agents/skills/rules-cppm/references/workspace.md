@@ -186,6 +186,10 @@ for each additional tested module in a package.
 - Include `<mtest/mtest.h>` in the global module fragment and write
   `import mtest;` with the other imports. Place `MTEST_CASE("name")` after
   the helper. Guard all three with `#ifdef ENABLE_TEST`.
+- The cmk CMake and Buck2 starters share [mtest sources](https://github.com/zhscn/clangup/tree/main/templates/common/vendor/mtest).
+  If a project maintains both builds, use one `vendor/mtest/` with its
+  `BUCK` and CMake adapter. Keep the guards and cases in the same C++
+  implementation partitions. Check the selected configurations separately.
 - Each module registers cases in a separate linker section. Only its
   runner uses whole-archive linking to retain unreferenced partitions.
   Check case selection with `./buck2 run //math:unit -- --filter opposite`.

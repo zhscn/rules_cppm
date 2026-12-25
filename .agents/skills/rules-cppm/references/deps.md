@@ -96,7 +96,7 @@ and put a worktree there.
   for a standalone static archive. Check SONAME and RUNPATH for each shared object.
   Resolve nested symlinks and verify linking and execution outside the workspace. Prefer
   distributing interface sources for named modules across projects. See the
-  [delivery example](https://github.com/zhscn/clangup/blob/main/docs/buck2/linking.md#stage-a-library-for-delivery).
+  delivery example (Tine `docs/buck2/linking.md`).
 - Module objects enter archives through `extra_link_input`. Even `[static][stripped]` can
   retain debug information. Prefer stripping the final linked ELF file when necessary.
 - Static and shared links can reuse module BMIs in one configuration. Two shared libraries

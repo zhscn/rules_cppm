@@ -4,24 +4,26 @@ Buck2 rules for C++20/23/26 named modules on Linux with **Clang** or **GCC** and
 
 ## Start a standalone project
 
-[`cmk`](https://github.com/zhscn/clangup) creates a Buck2 workspace with a DotSlash launcher, presets, Clang or GCC toolchains, and [unit and integration tests](https://github.com/zhscn/clangup/blob/main/docs/buck2/modules.md#module-tests). It copies a pinned `rules_cppm` release into `buck/rules_cppm/` and records the tag and commit in `buck/rules_cppm/VERSION`. Choose one of the following commands.
+`tine new` creates a Buck2 workspace with a DotSlash launcher, presets, Clang or GCC toolchains, and unit and integration tests (Tine `docs/buck2/modules.md`). It copies a pinned `rules_cppm` release into `buck/rules_cppm/` and records the tag and commit in `buck/rules_cppm/VERSION`. Choose one of the following commands.
 
 ```sh
-cmk new demo --buck2              # Clang starter with the latest stable rules_cppm release
-cmk new demo --buck2=v0.7.0       # Pin an exact rules_cppm tag (v0.5.0+)
-cmk new demo --buck2 --gcc        # GCC 16 starter
+tine new demo              # Clang starter with the latest stable rules_cppm release
+tine new demo --rules=v0.7.0       # Pin an exact rules_cppm tag (v0.5.0+)
+tine new demo --gcc        # GCC 16 starter
 ```
 
-The generated workspace builds independently with its own `./buck2` launcher. For formatting, linting, and module checks, `cmk` supplies its embedded BXL scripts at invocation time. Linting and the combined `cmk check` command require a Clang configuration.
+Use `./buck2 build @cache //app:app` for local execution with a trusted REAPI cache or `@remote` to prefer workers. Ordinary builds stay local.
 
-In a trusted workspace, `cmk fmt`, `cmk lint` and `cmk check` default to configured
-C++ targets under `//...`. Buck2 reuses cached checks. Bare `cmk fmt` writes
-changes in place. Use `cmk fmt --diff` to preview them. See the
-[cmk tools guide](https://github.com/zhscn/clangup/blob/main/docs/buck2/tools.md#optional-developer-tools)
+The generated workspace builds independently with its own `./buck2` launcher. For formatting, linting, and module checks, `tine` supplies its embedded BXL scripts at invocation time. Linting and the combined `tine check` command require a Clang configuration.
+
+In a trusted workspace, `tine fmt`, `tine lint` and `tine check` default to configured
+C++ targets under `//...`. Buck2 reuses cached checks. Bare `tine fmt` writes
+changes in place. Use `tine fmt --diff` to preview them. See the
+Tine tools guide in `docs/buck2/tools.md`
 for explicit labels, `--all` and `--fix`. For compiler diagnostics, use
-[`cmk check --syntax` or the native Clang subtarget](docs/reference.md#clang-syntax-and-semantic-checks).
+[`tine check --syntax` or the native Clang subtarget](docs/reference.md#clang-syntax-and-semantic-checks).
 
-See the [Buck2 project guides](https://github.com/zhscn/clangup/tree/main/docs/buck2) in `clangup` for presets, sanitizers, dependencies, linking, instrumentation, and developer tools.
+See `docs/buck2/` in the Tine checkout for presets, sanitizers, dependencies, linking, instrumentation, and developer tools.
 
 ## Add to an existing Buck2 workspace
 
@@ -78,10 +80,10 @@ Keep ordinary C/C++ libraries, header targets, executables, and tests in Prelude
 
 ## Documentation
 
-- **[Upgrading Buck2 and its bundled Prelude](docs/upgrading-buck2.md)** — Compare upstream changes and verify the rules against the candidate launcher and the cmk starter.
+- **[Upgrading Buck2 and its bundled Prelude](docs/upgrading-buck2.md)** — Compare upstream changes and verify the rules against the candidate launcher and the Tine starter.
 - **[Rule & Provider Reference](docs/reference.md)** — Exact attributes for `cxx_module`, `cxx_module_binary`, and `module_toolchain`; standard library targets; subtargets (`[check]`, `[plan]`, `[object]`, `[bmi]`, `[flags]`, `[gcno]`, `[compilation-database]`); providers for BXL tooling; action categories, depfile validation, and planner diagnostics.
 - **[Architecture & Design Principles](docs/architecture.md)** — Boundaries between project configuration, Prelude, `rules_cppm`, and the compiler; producer/consumer isolation; visibility vs. link forwarding; dynamic planning and Prelude object metadata.
-- **[Buck2 Project Guides (`clangup`)](https://github.com/zhscn/clangup/tree/main/docs/buck2)** — End-to-end user guides for the `cmk` Buck2 starter template (configurations, dependencies, linking, Split DWARF/coverage, `cmk` BXL tools, GCC 16).
+- **Buck2 Project Guides (Tine) (Tine `docs/buck2`)** — End-to-end user guides for the `tine` Buck2 starter template (configurations, dependencies, linking, Split DWARF/coverage, `tine` BXL tools, GCC 16).
 
 ## Verification & testing
 
@@ -99,4 +101,4 @@ python3 tests/demand.py -c smoke.compiler=gcc
 python3 tests/compat/probe.py --clang /usr/bin/clang++
 ```
 
-Full cross-target integration tests (link modes, diamonds, external cells, Split DWARF, coverage, non-cascading builds, Rust FFI, and `cmk` BXL checks) live in [`clangup/buck2/tests/`](https://github.com/zhscn/clangup/blob/main/docs/buck2/development.md#run-the-test-suite) and run against a local checkout via `CMK_RULES_CPPM=$PWD`.
+Full cross-target integration tests (link modes, diamonds, external cells, Split DWARF, coverage, non-cascading builds, Rust FFI, and `tine` BXL checks) live in `tests/integration/` in Tine and run against a local checkout via `TINE_RULES_CPPM=$PWD`.

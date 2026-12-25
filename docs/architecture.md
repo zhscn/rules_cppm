@@ -15,7 +15,7 @@ and the linker selected an implementation built with different macros.
 
 Would a project still need this feature if it used no named modules?
 If so, start with Prelude or the project's own configuration. For example,
-the [cmk template](https://github.com/zhscn/clangup/blob/main/templates/buck2/common/math/BUCK)
+the Tine template (Tine `starter/common/math/BUCK`)
 uses its bundled mtest module for private cases in implementation
 partitions. A separate GoogleTest program imports the public API. The
 module planner sees ordinary configured compiler flags and dependencies.
@@ -35,10 +35,10 @@ decides which compiler outputs to request.
 | Which units provide modules, which imports are allowed and which BMIs each compiler action needs | [Module rules](../rules/) using compiler scans and declared dependencies |
 | Whether a particular BMI is readable, and which declarations an import makes visible | The C++ compiler |
 | How to check a translation unit | Module rules bind scanned imports to the Clang action. Prelude collects the diagnostics under `[check]`. |
-| How to check coding style, run lint or explain rebuilds | External cmk tools that query the configured targets and their plans |
+| How to check coding style, run lint or explain rebuilds | External tine tools that query the configured targets and their plans |
 | How to expose externally built headers and libraries | Project-owned Prelude targets |
 
-The cmk starter is one implementation of project policy. A workspace with its
+The tine starter is one implementation of project policy. A workspace with its
 own platforms can register module tools
 alongside its existing Clang toolchain. It should be able to update the rule
 cell while keeping its own configuration. A preset name, a preferred
@@ -159,7 +159,7 @@ conditional imports, may only be known after running the scanner.
    for a `.cppm` file. GCC also emits a compiled module interface (`.gcm`)
    for every partition. The `[plan]` report records `unused-partition` for
    the Clang case and `gcc-partition` for the GCC case.
-4. Prelude uses the resulting objects for native links. In the cmk starter,
+4. Prelude uses the resulting objects for native links. In the Tine starter,
    the application and both tests reuse the same Debug module. The mtest
    runner links the whole module archive and reads only that module's
    registration section. It can isolate each case in a fresh process and
@@ -216,7 +216,7 @@ affects that subtarget.
 
 The adapter also supplies single-DWARF objects through Prelude's external
 debug inputs and joins module coverage notes with `GcnoFilesInfo`. The
-project chooses compiler flags and tools. See the [debug and coverage guide](https://github.com/zhscn/clangup/blob/main/docs/buck2/instrumentation.md)
+project chooses compiler flags and tools. See the debug and coverage guide (Tine `docs/buck2/instrumentation.md`)
 for the toolchain contract.
 
 When extending this boundary, preserve one producer for each derived
@@ -247,7 +247,7 @@ configuration and give each object a single owner.
 The project chooses a local LLVM installation or a directory
 artifact. Prelude supplies the C++
 compiler and linker. Module scans use the scanner from `ModuleTools`. The optional
-cmk CLI locates clang-format and clang-tidy under the same installation
+tine CLI locates clang-format and clang-tidy under the same installation
 root. When Buck2 supplies LLVM, the directory artifact is an input to each
 action that uses it. Host headers and runtimes still affect compatibility.
 
@@ -257,7 +257,7 @@ For a Buck2 version change, follow the [Prelude upgrade guide](upgrading-buck2.m
 
 Start with a small graph that would give the wrong result if the proposed
 boundary were wrong. Run it with the
-[cmk template integration suite](https://github.com/zhscn/clangup/blob/main/docs/buck2/development.md#run-the-test-suite)
+tine template integration suite (Tine `docs/buck2/development.md`)
 and check both program behavior and the actions Buck2 executed.
 
 | Change | Evidence to collect | Regression example |

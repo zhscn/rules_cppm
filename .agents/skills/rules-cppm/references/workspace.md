@@ -3,15 +3,15 @@
 ## Create or integrate a project
 
 [rules_cppm](https://github.com/zhscn/rules_cppm) provides module rules under `rules/`.
-cmk copies a cached project template and fetches the latest stable rules
-with Git. Pin a version with `--buck2=v0.7.0`. Read the tag and commit in
+Tine copies its embedded project template and fetches the latest stable rules
+with Git. Pin a version with `--rules=v0.7.0`. Read the tag and commit in
 `buck/rules_cppm/VERSION`. Buck2 builds directly from the local copy.
 
 Choose a new directory outside existing Buck2 workspaces. Use these commands for Clang or
 add `--gcc` at project creation for GCC.
 
 ```sh
-cmk new demo --buck2
+tine new demo
 cd demo
 ./buck2 root --kind project
 ./buck2 --version
@@ -47,13 +47,13 @@ On Linux x86-64 or ARM64, run `clangup install default` or install the team's pi
 Copy the installation directory from `clangup list` into the consumer's
 `[rules_cppm] llvm_prefix`. The template selects libc++, LLD, compiler-rt, and the libgcc
 unwinder. Leave the host default and `PATH` unchanged. An explicit `prefix` in
-`default_toolchains` takes precedence. Use a new directory for each package revision, even
+`cpp_toolchains` takes precedence. Use a new directory for each package revision, even
 if the Clang version stays the same, so Buck2 rebuilds the relevant BMIs.
 
 Alternatively, pin the LLVM archive URL and SHA-256 with Prelude's `http_archive` in
-`buck/toolchains/BUCK` and call `default_toolchains(distribution = ":llvm")`. Supply a
+`buck/toolchains/BUCK` and call `cpp_toolchains(distribution = ":llvm")`. Supply a
 relocatable tree with top-level `bin/` and `lib/` directories. See the
-[configuration example](https://github.com/zhscn/clangup/blob/main/docs/buck2/workspace.md#let-buck2-supply-llvm).
+configuration example (Tine `docs/buck2/workspace.md`).
 This mode ignores local `llvm_prefix` and excludes an explicit `prefix`. Run
 `./buck2 log what-ran` after rebuilding to check that tools share an installation root. Upgrade
 the URL and digest together. The execution environment still supplies system headers and
@@ -61,15 +61,18 @@ the C runtime.
 
 ## Remote execution
 
-The cmk starter defaults to local execution. From the workspace root, use
+The Tine starter defaults to local execution. Use `./buck2 build @cache //app:app`
+to read and upload results while keeping all compilation local. The `@cache`
+and `@remote` presets embed Clang PCM inputs for use in other workspaces.
+Check compiler and sysroot identity before sharing a cache. Use
 `./buck2 build @remote //app:app` to share a worker pool across projects and
 worktrees. The root `remote` flag file selects `root//buck/platforms:remote`
 and passes `--prefer-remote` for one invocation. The limited hybrid executor
 keeps local-only actions such as editor response files on the host. Keep the
 default platform local. Selecting the platform alone omits the preference
 that sends archiving and linking to workers. To adopt the preset in an older
-starter, copy `remote` and `buck/platforms/` from the
-[cmk template](https://github.com/zhscn/clangup/tree/main/templates/buck2)
+starter, refresh `remote`, `cache`, `buck/tine/` and `buck/platforms/` from the
+tine template (Tine `starter`)
 after checking for existing platform definitions.
 
 Configure a trusted service in `~/.buckconfig.d/remote`. A checkout's
@@ -106,7 +109,7 @@ the same revision with matching inputs and configuration in a fresh worktree.
 After `./buck2 test @remote //math:math`, inspect `test.run` separately. The starter
 builds the runner with the selected platform and runs it locally. For a self-contained
 test, configure Prelude's `remote_execution` on `cxx_test` or `sh_test` and declare runtime
-resources. Follow the [remote test example](https://github.com/zhscn/clangup/blob/main/docs/buck2/modules.md#run-tests-on-a-worker).
+resources. Follow the remote test example (Tine `docs/buck2/modules.md`).
 
 Workers need compatible Python, headers and runtimes. A local LLVM prefix must
 exist at the same path on each worker. Clang can record temporary paths from an earlier
@@ -114,27 +117,27 @@ action in a PCM. The starter's remote platform enables
 `-Xclang -fmodules-embed-all-files` to carry inputs across actions.
 Apply the same flags to custom platforms that need portable PCMs.
 
-See the [worker setup guide](https://github.com/zhscn/clangup/blob/main/docs/buck2/workspace.md#remote-execution-and-shared-caching).
+See the worker setup guide (Tine `docs/buck2/workspace.md`).
 
 ## Where to make changes
 
 | Location | Responsibility |
 | --- | --- |
 | `.buckconfig` | Cell paths and aliases, bundled Prelude, execution platforms, and target platform detection |
-| Root `remote` and `buck/platforms/` | Remote execution flag file and platform definition |
+| Root `cache`, `remote` and `buck/platforms/` | Cache and worker platforms |
 | Root `PACKAGE` | Defaults and preset aliases registered with `cpp_config()` |
-| `buck/config/` | Project constraints, defaults, modifier aliases, and configuration constructor |
-| `buck/toolchains/` | `BUCK` registers toolchains. `defs.bzl` maps constraints to compile and link arguments. |
+| `buck/config/` | Register constraints and set inline test policy |
+| `buck/toolchains/BUCK` | Register toolchains with `cpp_toolchains()`. |
 | `buck/testing/` | Inline test helper and GoogleTest entry point selection |
 | `math/BUCK` | Module, partition unit tests and public API test |
 | `vendor/mtest/` | Bundled unit test module, macros and runner |
 | `vendor/gtest/BUCK` | Pinned GoogleTest sources and runner |
 | `buck/rules_cppm/` | Module rules, toolchain interface, and helper scripts |
-| `buck/config/backend.bzl` | Compiler-specific constraints and aliases for Clang or GCC |
+| `buck/tine/` | Compiler presets, toolchains and execution platforms |
 | Package `BUCK` files | Targets, sources, generated files, dependencies, and visibility |
 | Optional `vendor/<library>/BUCK` | Third-party source pins, project-owned targets, and patches |
 
-With `cmk new demo --buck2 --gcc`, `gcc_toolchains()` registers one GCC 16 installation
+With `tine new demo --gcc`, `cpp_toolchains()` registers one GCC 16 installation
 for Prelude and modules. Use the same `cxx_module`, `cxx_module_binary` and `cxx_library` rules. Set libstdc++
 ABI macros in the toolchain's `cxx_flags`. Locate module sources through
 `g++ -print-file-name=libstdc++.modules.json`. GCC emits a `.gcm` even for unimported
@@ -146,14 +149,14 @@ Run `./buck2 clean` after replacing the compiler or system headers in place. If 
 missing indirect shared library, check the final link command and which libraries need
 forwarding through `exported_deps`.
 
-The default `buck/toolchains/BUCK` loads `default_toolchains()` from the same package to
+The default `buck/toolchains/BUCK` loads `cpp_toolchains()` from `@tine//toolchains:defs.bzl` to
 register Clang, module tools, test toolchains, genrule, and Prelude's `python_bootstrap`.
-Module builds and cmk checks share `toolchains//:python_bootstrap`, which
-defaults to `python3` on the execution platform's PATH. To pin an interpreter, adjust
-`system_python_bootstrap_toolchain(interpreter = ...)` in `buck/toolchains/common.bzl` or
-use `python_bootstrap_toolchain` with a target providing `RunInfo`.
+Module builds and tine checks share `toolchains//:python_bootstrap`, which
+defaults to `python3` on the execution platform's PATH. To pin an interpreter, pass
+`register_python = False` to `cpp_toolchains()` and register `python_bootstrap`
+in `buck/toolchains/BUCK` using Prelude's system or target-backed toolchain.
 
-Edit presets and toolchains in the project's `buck/config/` and `buck/toolchains/`.
+Customize presets in the root `PACKAGE` and toolchains in `buck/toolchains/BUCK`.
 
 To upgrade the rules, replace `buck/rules_cppm/` with the upstream `rules/` directory.
 Preserve project configuration. Compare the launcher, `buck/config/` and
@@ -171,13 +174,13 @@ module_toolchain(name = "modules", prefix = "/opt/llvm", visibility = ["PUBLIC"]
 
 For `cxx_test` or `sh_test`, register `noop_test_toolchain(name = "test", ...)` and
 `remote_test_execution_toolchain(name = "remote_test_execution", ...)` as in the
-[template](https://github.com/zhscn/clangup/blob/main/templates/buck2/common/buck/toolchains/common.bzl).
+template (Tine `rules/toolchains/common.bzl`).
 Use a `prefix` from the same LLVM installation as the C++ compiler. To adopt template
 presets, bring in `buck/config/`, `buck/toolchains/`, and the root `PACKAGE` together. An
-existing constructor can reuse `cpp_aliases()` from `//buck/config:defs.bzl`.
+existing constructor can reuse `cpp_aliases()` from `@tine//config:defs.bzl`.
 
-For [module tests](https://github.com/zhscn/clangup/blob/main/docs/buck2/modules.md#module-tests),
-follow the [starter](https://github.com/zhscn/clangup/blob/main/templates/buck2/common/math/BUCK).
+For module tests (Tine `docs/buck2/modules.md`),
+follow the starter (Tine `starter/common/math/BUCK`).
 Load `mtest_module` from `//buck/testing:defs.bzl` for inline cases.
 Pass ordinary module attributes and `tests = [":integration"]`. The helper
 adds a `cxx_test` named `unit` in Debug. Set `unit` to a distinct target name
@@ -186,7 +189,7 @@ for each additional tested module in a package.
 - Include `<mtest/mtest.h>` in the global module fragment and write
   `import mtest;` with the other imports. Place `MTEST_CASE("name")` after
   the helper. Guard all three with `#ifdef ENABLE_TEST`.
-- The cmk CMake and Buck2 starters share [mtest sources](https://github.com/zhscn/clangup/tree/main/templates/common/vendor/mtest).
+- The Tine starter includes mtest under `vendor/mtest/`.
   If a project maintains both builds, use one `vendor/mtest/` with its
   `BUCK` and CMake adapter. Keep the guards and cases in the same C++
   implementation partitions. Check the selected configurations separately.
@@ -263,7 +266,7 @@ cxx_module_binary(
   separate the file lists when multiple targets share a package. For a generator with
   multiple outputs, use `srcs = [":generate[api]", "impl.cc"]`.
 - If an interface imports an implementation partition, the build graph still supplies its
-  BMI. Run `cmk modules check` to detect such imports before consumers encounter
+  BMI. Run `tine modules check` to detect such imports before consumers encounter
   unreachable declarations during template instantiation.
 - When an interface re-exports another target's module, declare
   [`exported_deps`](deps.md#who-can-use-a-dependency) so that shared links can resolve its
@@ -306,7 +309,7 @@ template aliases and fully qualified constraint labels.
   Clang uses ThinLTO for Release. GCC selects `full_lto` (`-flto`), libstdc++, BFD
   and libgcc. Apply overrides such as `-m no_lto` after the preset.
 - The template defaults to C++23. Choose `standard = "20"` or `standard = "26"` in
-  `default_toolchains` or `gcc_toolchains`. On Linux, Clang's `llvm_runtime`
+  `cpp_toolchains`. On Linux, Clang's `llvm_runtime`
   combines libc++, LLD, compiler-rt, and libgcc_s. `system_runtime` switches several
   settings together. `libstdcxx` changes only the standard library. Check system linker
   support for LTO and use `-m lld` or `-m no_lto` if needed.

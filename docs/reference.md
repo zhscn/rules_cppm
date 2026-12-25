@@ -181,7 +181,7 @@ imports. Buck2 builds imported BMIs on demand. A project BMI can also
 produce its provider's object in the same action. Checks skip final linking,
 so run a full build to verify symbol resolution. A target check covers its
 own units. Select dependency targets explicitly or use
-`cmk check --syntax //tests:consumer --deps` in a workspace with cmk.
+`tine check --syntax //tests:consumer --deps` in a workspace with tine.
 
 ### `[plan]` (`graph.json`) format
 
@@ -222,8 +222,8 @@ Defined in [`rules/providers.bzl`](../rules/providers.bzl) and [`rules/artifacts
 | `ModuleObjectsInfo` | `cxx_module` | `objects: dict[str, Artifact]` maps each local source short path to its PIC object. Excludes dependency objects. Use Prelude link providers for regular consumers. |
 | `CppModuleInfo` | `cxx_module` | `compiler: str` (`"clang"` \| `"gcc"`), `index: DynamicValue` (resolves to `[ModuleIndex, ModuleCommands]`). Analysis also provides `owners` (all reachable module labels), `visible` (selectable name to dynamic handle) and `slots` (declared BMIs by primary name and short path). Cross-compiler imports fail during analysis. |
 | `ModuleIndex` | Dynamic action or `standard_module` | `primaries: dict[str, CppModule]`, `owners: dict[str, str]`. Publishes visible module names separately from hidden transitive BMI inputs (`CppModule.inputs`). |
-| `ModuleCommands` | Dynamic action | `arguments: dict[str, cmd_args]`. Full compiler command per unit with artifact dependencies and header tags attached (unlike text-only response files). Consumed by BXL tools such as `cmk lint`, `cmk prepare` and `cmk compdb`. |
-| `ModuleCompilationInfo` | `cxx_module`, `cxx_module_binary` | `source_command: cmd_args`, `commands: DynamicValue`, `headers: list[Artifact]`, `graph: ModuleSources` (tset of `ModuleSourceNode(label, module, modules, sources, deps, exported_deps, plan)`). Consumed by `cmk modules check`, `cmk impact`, and `cmk check`. |
+| `ModuleCommands` | Dynamic action | `arguments: dict[str, cmd_args]`. Full compiler command per unit with artifact dependencies and header tags attached (unlike text-only response files). Consumed by BXL tools such as `tine lint`, `tine prepare` and `tine compdb`. |
+| `ModuleCompilationInfo` | `cxx_module`, `cxx_module_binary` | `source_command: cmd_args`, `commands: DynamicValue`, `headers: list[Artifact]`, `graph: ModuleSources` (tset of `ModuleSourceNode(label, module, modules, sources, deps, exported_deps, plan)`). Consumed by `tine modules check`, `tine impact`, and `tine check`. |
 | `CppModule` *(record)* | `artifacts.bzl` | `owner: str`, `bmi: Artifact`, `inputs: dict[str, Artifact]` (transitive BMIs needed to deserialize `bmi`). |
 
 In a source node, `modules` lists the primary names declared by this target.
@@ -244,7 +244,7 @@ For an editor that builds its own modules, use
 Materialize the command inputs to prepare generated sources and headers.
 The prefix retains the configured toolchain and target flags. Resolving
 `info.commands` instead requests module scanning and supplies the compiler's
-per-unit import mappings. See [editor setup](https://github.com/zhscn/clangup/blob/main/docs/buck2/tools.md#index-a-configured-project).
+per-unit import mappings. See editor setup (Tine `docs/buck2/tools.md`).
 
 Prelude providers also emitted by [`rules/native.bzl`](../rules/native.bzl):
 - Both rules: `DefaultInfo`, `CxxCompilationDbInfo`, `GcnoFilesInfo` (when `gcno_files` is enabled).
@@ -271,7 +271,7 @@ Prelude providers also emitted by [`rules/native.bzl`](../rules/native.bzl):
 Every `cpp_scan`, `check` and `cpp_compile` action runs through `ModuleTools.dep_processor` (`depfile.py`), which rewrites compiler Make depfiles using Prelude's `makefile_to_dep_file.py` and validates every recorded dependency against Buck2's action metadata JSON (`CPP_INPUTS`, version `1`, resolving symlinks from Prelude header trees):
 
 - `depfile.py makefile <raw> <depfile> <command...>` — Used internally by `cpp_scan`, `check` and `cpp_compile`.
-- `depfile.py validate <raw> <depfile>` — Reusable entry point for external BXL checks (such as `cmk lint`) that generate their own raw Make depfiles.
+- `depfile.py validate <raw> <depfile>` — Reusable entry point for external BXL checks (such as `tine lint`) that generate their own raw Make depfiles.
 - Any undeclared project header fails with `Undeclared C++ input '<path>'. Declare it in headers or a native dependency.`
 
 ### Planner & analysis checks

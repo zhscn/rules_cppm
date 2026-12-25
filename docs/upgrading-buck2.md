@@ -10,8 +10,8 @@ and incremental behavior alongside the API signatures.
 The repository's [DotSlash launcher](../tests/buck2) pins the Linux x86-64
 test binary. The [workspace configuration](../.buckconfig) selects its
 bundled Prelude. A consumer supplies both pieces independently of the
-`rules_cppm` release. In particular, the cmk starter has its own
-[launcher](https://github.com/zhscn/clangup/blob/main/templates/buck2/common/buck2)
+`rules_cppm` release. In particular, the Tine starter has its own
+launcher (Tine `starter/common/buck2`)
 for several platforms.
 
 1. Run `./tests/buck2 --version` before changing the pin. Record the Git
@@ -124,26 +124,26 @@ when results differ.
 
 ## Check the consuming workspace
 
-Run the [cmk integration suite](https://github.com/zhscn/clangup/blob/main/docs/buck2/development.md)
+Run the tine integration suite (Tine `docs/buck2/development.md`)
 with the same candidate executable. Start in the rules checkout. The suite
-copies `$CMK_RULES_CPPM/rules` into temporary projects and uses the launcher
+copies `$TINE_RULES_CPPM/rules` into temporary projects and uses the launcher
 selected by `BUCK2`.
 
 ```sh
-export CMK_RULES_CPPM="$PWD"
+export TINE_RULES_CPPM="$PWD"
 export BUCK2="$PWD/tests/buck2"
 export LLVM_PREFIX
-cd "$HOME/code/clangup/buck2"
-python3 tests/ci.py
-RULES_CPPM_GCC=1 python3 tests/integration.py -k test_gcc
+cd "$HOME/code/tine/tests/integration"
+python3 ci.py
+RULES_CPPM_GCC=1 python3 integration.py -k test_gcc
 ```
 
-For a focused rerun, use `python3 tests/integration.py -k test_module_link_modes`
-or replace the filter with a test name from `tests/cases/`. Check the
+For a focused rerun, use `python3 integration.py -k test_module_link_modes`
+or replace the filter with a test name from `cases/`. Check the
 template's own launcher separately if it still pins another release.
-Use a project with the candidate cell and a current cmk to check
-`cmk modules check`, `cmk compdb`, `cmk compdb --source-only`, `cmk prepare`
-and Clang's `cmk check --syntax --deps`. Verify that a source-only query
+Use a project with the candidate cell and a current tine to check
+`tine modules check`, `tine compdb`, `tine compdb --source-only`, `tine prepare`
+and Clang's `tine check --syntax --deps`. Verify that a source-only query
 does not trigger a scan and that the full database contains one command
 per configured source. Check platform-specific toolchains on the platforms
 whose launcher entries will change.

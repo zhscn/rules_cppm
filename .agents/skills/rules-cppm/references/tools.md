@@ -2,23 +2,22 @@
 
 ## Check and fix sources
 
-Use `cmk check --help` to confirm local Buck2 support. cmk ships its own BXL scripts and
+Use `tine check --help` to confirm local Buck2 support. tine ships its own BXL scripts and
 loads them for each invocation through a local Git bundle. Leave project scripts and cell
-registrations unchanged. cmk looks for Buck2 in `BUCK2`, then the workspace's `./buck2`,
+registrations unchanged. tine looks for Buck2 in `BUCK2`, then the workspace's `./buck2`,
 then `PATH`.
 
-In a trusted Buck2 workspace, `cmk fmt`, `cmk lint` and `cmk check` use configured
+In a trusted Buck2 workspace, `tine fmt`, `tine lint` and `tine check` use configured
 C++ targets under `//...`. Files matched by a BUCK glob qualify before `git add`.
 Tracked files outside those targets stay untouched. Buck2 reuses unchanged results
-and cmk reports cached findings. Use `--all` to rerun the same selection.
+and tine reports cached findings. Use `--all` to rerun the same selection.
 
-Bare `cmk fmt` and `cmk fmt --all` edit handwritten sources and headers. Use
+Bare `tine fmt` and `tine fmt --all` edit handwritten sources and headers. Use
 `--diff` or `--check` to keep them read-only. Explicit labels make formatting
-read-only by default. Paths and Git scopes such as `--staged` can format files
-outside the graph. Lint runs on Clang translation units and needs header dependency
+read-only by default. Lint runs on Clang translation units and needs header dependency
 tracking. Use `--fix` only for authorized edits.
 
-For compiler feedback, `cmk check --syntax` requests native Clang `[check]`
+For compiler feedback, `tine check --syntax` requests native Clang `[check]`
 subtargets. Module targets need rules_cppm v0.7.0 or newer. Use `--deps` with a
 label to check dependency implementations. Reserve `--json` and `--all` for
 formatting and lint.
@@ -27,34 +26,32 @@ Search upward from each source directory for `.clang-format` or `_clang-format`,
 `.clang-format-ignore`, and `.clang-tidy`. The template supplies shared settings at the
 root. To inherit parent settings, use `BasedOnStyle: InheritParentConfig` for formatting
 and `InheritParentConfig: true` for lint. If clang-tidy has no enabled checks, inspect
-`Checks` in `.clang-tidy`. Select scope with target labels. Buck2 projects need no
-`cmk.yaml`.
+`Checks` in `.clang-tidy`. Select scope with target labels.
 
 ```sh
-cmk check --syntax //app:app --deps -m release
-cmk fmt --diff //app:app //math:math
-cmk lint --deps -m release //app:app
-cmk check --json --deps -m release //app:app
+tine check --syntax //app:app --deps -m release
+tine fmt --diff //app:app //math:math
+tine lint --deps -m release //app:app
+tine check --json --deps -m release //app:app
 ```
 
 Exit code 0 means clean, 1 indicates findings, and 2 means invalid arguments, tool
 failure, or a report error. When authorized to edit the dependencies, run
-`cmk lint --fix --deps -m release //app:app`. Then run `cmk fmt --fix //app:app` on
+`tine lint --fix --deps -m release //app:app`. Then run `tine fmt --fix //app:app` on
 permitted packages, inspect the diff, and recheck. Remember that `--deps` expands the
 editable scope. Discard stale byte offsets after edits and avoid editing generated files
 by hand.
 
-Check modules with `cmk modules check //app:app -m debug -m asan --strict-names`,
+Check modules with `tine modules check //app:app -m debug -m asan --strict-names`,
 preserving modifier order. Use `--advisory` for dependency and visibility recommendations
-and `--json` for reports. With no targets, cmk discovers module libraries and applications
-in the Buck2 workspace. In mixed projects, pass explicit targets. Directory arguments
-select CMake layout checks. cmk reads `ModuleCompilationInfo.graph` through BXL and
+and `--json` for reports. With no targets, tine discovers module libraries and applications
+in the Buck2 workspace. tine reads `ModuleCompilationInfo.graph` through BXL and
 requests only sources, which can run source generators.
 
 ## BXL and editors
 
 In a trusted project with rules_cppm v0.6.0+, use
-`cmk compdb //app:app -m release` for a whole application. It writes
+`tine compdb //app:app -m release` for a whole application. It writes
 `compile_commands.json` at the workspace root and prints its absolute path.
 Keep configurations separate with `-o <file>`. For clangd, use the full
 Clang database with `--experimental-modules-support` and set
@@ -77,16 +74,16 @@ relative to each entry's `directory` when inspecting arguments.
   --targets root//app:app --recursive true
 ```
 
-`cmk prepare` supports module units and ordinary Prelude C++ sources. Use
-`cmk prepare --buck2` to find a unique owner by source path. For shared or generated
+`tine prepare` supports module units and ordinary Prelude C++ sources. Use
+`tine prepare` to find a unique owner by source path. For shared or generated
 files, supply the target and the package-relative path from the plan. The command prints
-the absolute path to a single-file compilation database. `cmk impact` prints the
+the absolute path to a single-file compilation database. `tine impact` prints the
 dependency graph as JSON.
 
 ```sh
-cmk prepare --buck2 app/main.cc
-cmk prepare //app:app main.cc -m release
-cmk impact //app:app
+tine prepare app/main.cc
+tine prepare //app:app main.cc -m release
+tine impact //app:app
 ```
 
 ## Diagnose failures and rebuilds
@@ -112,7 +109,7 @@ cmk impact //app:app
    `export import`, check the intermediate target's
    [`exported_deps`](deps.md#who-can-use-a-dependency).
 5. **Unexpected incremental builds.** Inspect the action graph with
-   `./buck2 aquery 'deps(//app:app)'` and possible propagation paths with `cmk impact`.
+   `./buck2 aquery 'deps(//app:app)'` and possible propagation paths with `tine impact`.
    Compare execution and outputs using two build IDs for the same target and
    configuration.
 
@@ -131,7 +128,7 @@ place, save diagnostic logs before running `./buck2 clean`.
 
 Run these commands from the workspace root with a template that provides the corresponding
 modifiers. See the
-[instrumentation guide](https://github.com/zhscn/clangup/blob/main/docs/buck2/instrumentation.md)
+instrumentation guide (Tine `docs/buck2/instrumentation.md`)
 for complete examples.
 
 - With Clang, run
@@ -168,10 +165,10 @@ python3 -m unittest discover -s tests
 ./tests/buck2 run //tests:consumer -c smoke.compiler=gcc
 ```
 
-The clangup repository maintains the project template under `templates/buck2/`
-and integration tests under `buck2/`. Change to that directory and export `CMK_RULES_CPPM` as
+Tine maintains the project template under `starter/`
+and integration tests under `tests/integration/`. Change to the Tine checkout and export `TINE_RULES_CPPM` as
 the absolute rules checkout path and `LLVM_PREFIX` as the LLVM installation prefix. Run
-`BUCK2="$PWD/../templates/buck2/common/buck2" python3 tests/ci.py`. For GCC, run
-`RULES_CPPM_GCC=1 BUCK2="$PWD/../templates/buck2/common/buck2" python3 tests/integration.py -k test_gcc`.
-After changing the template, also create, build, and test a standalone project with cmk
+`BUCK2="$PWD/starter/common/buck2" python3 tests/integration/ci.py`. For GCC, run
+`RULES_CPPM_GCC=1 BUCK2="$PWD/starter/common/buck2" python3 tests/integration/integration.py -k test_gcc`.
+After changing the template, also create, build, and test a standalone project with tine
 and Buck2.

@@ -16,8 +16,14 @@ cd ../demo
 
 Commit the generated files, including `buck/rules_cppm` and
 `buck/rules_cpp_toolchain`. Use the project launcher directly on a fresh
-checkout. To test a different rules revision, replace `buck/rules_cppm`
-with the contents of the candidate `rules/` directory.
+checkout. To upgrade an existing project, replace the entire `buck/rules_cppm`
+directory with the [v0.8.0 rules](https://github.com/zhscn/rules_cppm/tree/v0.8.0/rules).
+The launcher and compiler configuration belong to the project.
+
+With v0.8.0, one library can provide several primary names through
+[`modules`](docs/reference.md#cxx_module). A consumer's scan selects the
+dependency indexes needed by its imports. The final link still includes
+the declared native dependencies. See the [network example](tests/network/BUCK).
 
 Use `./buck2 build @buck/cache //app:app` for local execution with a trusted REAPI cache or `@buck/remote` to prefer workers. Ordinary builds stay local.
 

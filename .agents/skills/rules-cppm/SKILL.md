@@ -23,8 +23,12 @@ dependencies and re-exports. Build, run, and test with the project's Buck2.
 
 Prefer Prelude's `cxx_library`, `cxx_binary`, and `prebuilt_cxx_library` for ordinary C++.
 Use `cxx_module` for a library. Keep each module's partitions with its primary.
-When the local macro supports `modules`, use `modules = ["net", "net.http"]`
-for names that share a library and scan plan. Specify `srcs` and declare
+With rules_cppm v0.8.0 or newer, use `modules = ["net", "net.http"]`
+for primary names that share a library and scan plan. Omit `module` when
+setting `modules`. To upgrade an older snapshot, replace the entire
+`buck/rules_cppm` cell from the release's `rules/` directory. Verify both
+a single object build and the final link. A source scan can skip unused
+dependency indexes while the link still needs their libraries. Specify `srcs` and declare
 private headers in `headers`. Both lists can use project-defined `glob()` patterns. Use
 `cxx_module_binary` for executables that import modules. Pair cross-target `export import`
 declarations with [`exported_deps`](references/deps.md#who-can-use-a-dependency). Write

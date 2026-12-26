@@ -124,6 +124,11 @@ when results differ.
 
 ## Check the consuming workspace
 
+The [compatibility workflow](../.github/workflows/compat.yml) runs both
+compiler families on Fedora. When updating the rule snapshot in Tine,
+compare the complete `rules/` Git tree at the release tag with the
+`starter/common/buck/rules_cppm/` tree. Tine checks that identity in CI.
+
 Run the [Tine integration suite](https://github.com/zhscn/tine/blob/main/docs/buck2/development.md)
 with the same candidate executable. Start at the rules checkout with
 a sibling checkout of Tine. Build a temporary CLI containing the working

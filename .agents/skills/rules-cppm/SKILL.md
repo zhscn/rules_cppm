@@ -12,10 +12,12 @@ Prefer the project's `./buck2`. Run examples from the root and replace `//app:ap
 Inspect cells in `.buckconfig`, root and package `PACKAGE` files, toolchain registrations,
 and the target's `BUCK` file. Find how the project configures `toolchains//:cxx` and
 `toolchains//:modules`. The Tine starter defines aliases such as `-m debug` under
-`buck/tine/config/`. Follow the existing workspace's configuration. For version differences,
+`@rules_cpp_toolchain//config:defs.bzl`. Follow the existing workspace's configuration. For version differences,
 consult local macro definitions and `./buck2 <command> --help`.
 
-Run `tine new demo` to create a standalone project. In
+Use `tine new demo` to create a standalone project. Commit the generated
+rule cells, toolchain settings and test adapters alongside the sources.
+Build a fresh checkout with the project launcher. In
 trusted workspaces, use `tine modules check //app:app -m release` to inspect module
 dependencies and re-exports. Build, run, and test with the project's Buck2.
 
@@ -35,11 +37,11 @@ headers, expose a [feature macro](references/deps.md#optional-public-headers) an
 incremental builds when adding files. Inspect imports in `[plan]` and check compiler flags
 in `[compilation-database]` and actual action commands.
 
-For shared caching with local execution, use `./buck2 build @cache //app:app`
+For shared caching with local execution, use `./buck2 build @buck/cache //app:app`
 with a trusted REAPI endpoint and the Tine starter. For remote builds, check the project's root `remote` flag file and
 [execution platform](references/workspace.md#remote-execution). With the Tine
-starter and a trusted REAPI service, run `./buck2 build @remote //app:app -m release`
-or `./buck2 test @remote //math:math`. The flag file prefers remote build actions
+starter and a trusted REAPI service, run `./buck2 build @buck/remote //app:app -m release`
+or `./buck2 test @buck/remote //math:math`. The flag file prefers remote build actions
 and allows local-only tools. Preserve it for build and test reproductions.
 For queries, pass the platform setting directly. Test processes default to local.
 Inspect `./buck2 log what-ran` immediately after the build.
@@ -83,8 +85,10 @@ build to verify linking. To check dependency sources too, use
 
 Pass program arguments after `--`, as in `./buck2 run //app:app -m release -- --help`.
 Use `./buck2 test //math:integration` for the GoogleTest public API test
-in every mode. For private helpers, use the Tine starter's `mtest_module`
-from `//buck/testing:defs.bzl`. It adds `//math:unit` in Debug. Keep
+in every mode. Load `project_module` from `//buck:testing.bzl` in a
+Tine starter project and put the importer in `integration_srcs`. The
+macro registers tests only in the root cell. It adds `//math:unit` in
+Debug for private helpers. Keep
 `MTEST_CASE` behind `ENABLE_TEST` in implementation partitions.
 The application and both tests reuse the same Debug module objects.
 List cases with `./buck2 run //math:unit -- --list-ids`. Use `--id file:line`

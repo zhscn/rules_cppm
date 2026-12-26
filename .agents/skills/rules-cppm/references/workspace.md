@@ -3,9 +3,9 @@
 ## Create or integrate a project
 
 [rules_cppm](https://github.com/zhscn/rules_cppm) provides module rules under `rules/`.
-Tine copies its embedded project template and fetches the latest stable rules
-with Git. Pin a version with `--rules=v0.7.0`. Read the tag and commit in
-`buck/rules_cppm/VERSION`. Buck2 builds directly from the local copy.
+Tine copies the module rules, toolchain cell, test sources and adapters
+into the project. Inspect their mappings in `.buckconfig`. A fresh
+checkout builds directly with the project's `./buck2`.
 
 Choose a new directory outside existing Buck2 workspaces. Use these commands for Clang or
 add `--gcc` at project creation for GCC.
@@ -61,19 +61,18 @@ the C runtime.
 
 ## Remote execution
 
-The Tine starter defaults to local execution. Use `./buck2 build @cache //app:app`
-to read and upload results while keeping all compilation local. The `@cache`
-and `@remote` presets embed Clang PCM inputs for use in other workspaces.
+The Tine starter defaults to local execution. Use `./buck2 build @buck/cache //app:app`
+to read and upload results while keeping all compilation local. The `@buck/cache`
+and `@buck/remote` presets embed Clang PCM inputs for use in other workspaces.
 Check compiler and sysroot identity before sharing a cache. Use
-`./buck2 build @remote //app:app` to share a worker pool across projects and
-worktrees. The root `remote` flag file selects `root//buck/platforms:remote`
+`./buck2 build @buck/remote //app:app` to share a worker pool across projects and
+worktrees. The `buck/remote` flag file selects `root//buck/platforms:remote`
 and passes `--prefer-remote` for one invocation. The limited hybrid executor
 keeps local-only actions such as editor response files on the host. Keep the
 default platform local. Selecting the platform alone omits the preference
 that sends archiving and linking to workers. To adopt the preset in an older
-starter, refresh `remote`, `cache`, `buck/tine/` and `buck/platforms/` from the
-tine template (Tine `starter`)
-after checking for existing platform definitions.
+starter, review the `rules_cpp_toolchain` version, `buck/remote`, `buck/cache`
+and `buck/platforms/` together.
 
 Configure a trusted service in `~/.buckconfig.d/remote`. A checkout's
 `.buckconfig.local` overrides individual user settings. When a local service
@@ -98,7 +97,7 @@ does not accept `--prefer-remote`. Inspect the action log after the build.
 ```sh
 ./buck2 cquery -c build.execution_platforms=root//buck/platforms:remote \
   //app:app -m release --output-attribute buck.execution_platform
-./buck2 build @remote //app:app -m release
+./buck2 build @buck/remote //app:app -m release
 ./buck2 log what-ran --format json
 ```
 
@@ -106,7 +105,7 @@ Check `reproducer.executor` for remote execution, cache hits or local execution.
 An unchanged target may produce no actions. To check shared cache reuse, build
 the same revision with matching inputs and configuration in a fresh worktree.
 
-After `./buck2 test @remote //math:math`, inspect `test.run` separately. The starter
+After `./buck2 test @buck/remote //math:math`, inspect `test.run` separately. The starter
 builds the runner with the selected platform and runs it locally. For a self-contained
 test, configure Prelude's `remote_execution` on `cxx_test` or `sh_test` and declare runtime
 resources. Follow the remote test example (Tine `docs/buck2/modules.md`).
@@ -124,16 +123,13 @@ See the worker setup guide (Tine `docs/buck2/workspace.md`).
 | Location | Responsibility |
 | --- | --- |
 | `.buckconfig` | Cell paths and aliases, bundled Prelude, execution platforms, and target platform detection |
-| Root `cache`, `remote` and `buck/platforms/` | Cache and worker platforms |
+| `buck/cache`, `buck/remote` and `buck/platforms/` | Cache and worker platforms |
 | Root `PACKAGE` | Defaults and preset aliases registered with `cpp_config()` |
-| `buck/config/` | Register constraints and set inline test policy |
+| `buck/config/` | Register constraints |
 | `buck/toolchains/BUCK` | Register toolchains with `cpp_toolchains()`. |
-| `buck/testing/` | Inline test helper and GoogleTest entry point selection |
 | `math/BUCK` | Module, partition unit tests and public API test |
-| `vendor/mtest/` | Bundled unit test module, macros and runner |
-| `vendor/gtest/BUCK` | Pinned GoogleTest sources and runner |
-| `buck/rules_cppm/` | Module rules, toolchain interface, and helper scripts |
-| `buck/tine/` | Compiler presets, toolchains and execution platforms |
+| `buck/rules_cppm/` and `buck/rules_cpp_toolchain/` | Project copies of the module and toolchain rules |
+| `vendor/mtest/` and `vendor/gtest/` | Inline test sources and a GoogleTest adapter |
 | Package `BUCK` files | Targets, sources, generated files, dependencies, and visibility |
 | Optional `vendor/<library>/BUCK` | Third-party source pins, project-owned targets, and patches |
 
@@ -149,7 +145,7 @@ Run `./buck2 clean` after replacing the compiler or system headers in place. If 
 missing indirect shared library, check the final link command and which libraries need
 forwarding through `exported_deps`.
 
-The default `buck/toolchains/BUCK` loads `cpp_toolchains()` from `@tine//toolchains:defs.bzl` to
+The default `buck/toolchains/BUCK` loads `cpp_toolchains()` from `@rules_cpp_toolchain//toolchains:defs.bzl` to
 register Clang, module tools, test toolchains, genrule, and Prelude's `python_bootstrap`.
 Module builds and tine checks share `toolchains//:python_bootstrap`, which
 defaults to `python3` on the execution platform's PATH. To pin an interpreter, pass
@@ -158,7 +154,8 @@ in `buck/toolchains/BUCK` using Prelude's system or target-backed toolchain.
 
 Customize presets in the root `PACKAGE` and toolchains in `buck/toolchains/BUCK`.
 
-To upgrade the rules, replace `buck/rules_cppm/` with the upstream `rules/` directory.
+To upgrade the rules, review the changes in both rule cells and the
+SDK profile table in `buck/rules_cpp_toolchain/config/targets.bzl`.
 Preserve project configuration. Compare the launcher, `buck/config/` and
 `buck/toolchains/` against a fresh starter for the same compiler.
 
@@ -174,25 +171,23 @@ module_toolchain(name = "modules", prefix = "/opt/llvm", visibility = ["PUBLIC"]
 
 For `cxx_test` or `sh_test`, register `noop_test_toolchain(name = "test", ...)` and
 `remote_test_execution_toolchain(name = "remote_test_execution", ...)` as in the
-template (Tine `rules/toolchains/common.bzl`).
+template (`@rules_cpp_toolchain//toolchains:common.bzl`).
 Use a `prefix` from the same LLVM installation as the C++ compiler. To adopt template
 presets, bring in `buck/config/`, `buck/toolchains/`, and the root `PACKAGE` together. An
-existing constructor can reuse `cpp_aliases()` from `@tine//config:defs.bzl`.
+existing constructor can reuse `cpp_aliases()` from `@rules_cpp_toolchain//config:defs.bzl`.
 
-For module tests (Tine `docs/buck2/modules.md`),
-follow the starter (Tine `starter/common/math/BUCK`).
-Load `mtest_module` from `//buck/testing:defs.bzl` for inline cases.
-Pass ordinary module attributes and `tests = [":integration"]`. The helper
-adds a `cxx_test` named `unit` in Debug. Set `unit` to a distinct target name
-for each additional tested module in a package.
+Follow Tine's `starter/common/math/BUCK` for module tests. Load
+`project_module` from `//buck:testing.bzl`. Pass ordinary module
+attributes and list the public API test in `integration_srcs`. The macro
+adds a `cxx_test` named `unit` in Debug. Set `unit = None` to skip it.
+Choose distinct `unit` and `integration` names for additional modules in
+one package.
 
 - Include `<mtest/mtest.h>` in the global module fragment and write
   `import mtest;` with the other imports. Place `MTEST_CASE("name")` after
   the helper. Guard all three with `#ifdef ENABLE_TEST`.
-- The Tine starter includes mtest under `vendor/mtest/`.
-  If a project maintains both builds, use one `vendor/mtest/` with its
-  `BUCK` and CMake adapter. Keep the guards and cases in the same C++
-  implementation partitions. Check the selected configurations separately.
+- The starter includes the `mtest` sources. Projects that also use
+  CMake can share their guarded test cases between the two builds.
 - Each module registers cases in a separate linker section. Only its
   runner uses whole-archive linking to retain unreferenced partitions.
   Check case selection with `./buck2 run //math:unit -- --filter opposite`.
@@ -202,21 +197,19 @@ for each additional tested module in a package.
   `./buck2 run //math:unit -- --isolate --timeout 5s` to continue after
   a signal, premature exit or timeout. The runner enforces the limit per
   case. Buck2 still schedules one test target for the module.
-- Give the GoogleTest API test a `cxx_module_binary` and keep its entry
-  point out of the module sources. Add `GTEST_MAIN` from the same helper
-  to its dependencies. Run it with Prelude's `sh_test` in all modes.
-  Use `GTEST_FAIL_IF_NO_TEST_LINKED=1` in the test environment.
-- Use `cpp_config(inline_tests = False)` to disable inline tests at the root.
-  In a child `PACKAGE`, load `set_inline_tests` from `//buck/config:defs.bzl`
-  to override that policy for its subtree.
+- Keep the GoogleTest importer out of `srcs`. The macro builds it as a
+  `cxx_module_binary` and registers it with Prelude's `sh_test`.
+- In the root or a child `PACKAGE`, load `set_inline_tests` from
+  `//buck:testing.bzl` and call `set_inline_tests(False)` to disable cases
+  in its subtree.
 
-When publishing a source library, keep its root `PACKAGE` and standalone development
-configuration. Load rules from `@rules_cppm//:defs.bzl` in the library's `BUCK` files.
-
-When another workspace imports the library as a cell, `cpp_config()` disables
-inline cases there and registers presets only at the consumer's workspace root.
-The library uses the consumer's `rules_cppm` and `toolchains` cells. See
-[cross-repository consumption](deps.md#consume-a-module-library-from-another-repository).
+A published library uses the consumer's rules and toolchains. The library's
+own `.buckconfig` applies during standalone development. Commit
+`buck/testing.bzl` alongside the library. `cpp_config()` registers presets
+only at the root. `project_module` checks the cell before adding any
+test-only labels, so the consumer can omit `mtest` and `gtest`. Keep
+top-level loads limited to cells available in both workspaces.
+See [cross-repository consumption](deps.md#consume-a-module-library-from-another-repository).
 
 Both templates support `post_link_flags` and `link_ordering`. GCC with BFD defaults to
 `topological` ordering. Keep `supports_content_based_paths = False` for ordinary drivers,

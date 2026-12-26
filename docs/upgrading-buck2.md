@@ -124,16 +124,21 @@ when results differ.
 
 ## Check the consuming workspace
 
-Run the tine integration suite (Tine `docs/buck2/development.md`)
-with the same candidate executable. Start in the rules checkout. The suite
-copies `$TINE_RULES_CPPM/rules` into temporary projects and uses the launcher
-selected by `BUCK2`.
+Run the [Tine integration suite](https://github.com/zhscn/tine/blob/main/docs/buck2/development.md)
+with the same candidate executable. Start at the rules checkout with
+a sibling checkout of Tine. Build a temporary CLI containing the working
+tree's module rules. The example uses the committed Tine starter.
 
 ```sh
-export TINE_RULES_CPPM="$PWD"
+tmp="$(mktemp -d)"
+git -C ../tine archive HEAD | tar -x -C "$tmp"
+mv "$tmp/starter/common/buck/rules_cppm" "$tmp/original-rules"
+cp -R rules "$tmp/starter/common/buck/rules_cppm"
+go -C "$tmp" build -o "$tmp/tine" .
+export PATH="$tmp:$PATH"
 export BUCK2="$PWD/tests/buck2"
 export LLVM_PREFIX
-cd "$HOME/code/tine/tests/integration"
+cd "$tmp/tests/integration"
 python3 ci.py
 RULES_CPPM_GCC=1 python3 integration.py -k test_gcc
 ```

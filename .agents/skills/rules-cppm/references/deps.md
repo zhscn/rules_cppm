@@ -54,7 +54,8 @@ after each step and compare the imports in `[plan]` with program behavior.
 
 ## Consume a module library from another repository
 
-Prefer the library's public targets shipped with its sources. Merge these settings into
+Prefer the library's public targets shipped with its sources. Map the library to a local or Git cell in the consuming project.
+For a Git cell, merge these settings into
 the consumer's root `.buckconfig`, preserving existing cells and the bundled Prelude.
 Replace the example URL and revision with the repository and full Git commit ID.
 
@@ -71,8 +72,10 @@ commit_hash = <full-commit-id>
 ```
 
 Refer to the library's `//math:math` as `deps = ["calc//math:math"]` and keep
-`import math;` in C++. Run `./buck2 test calc//math:math -m debug` and build the actual
-consumer. To build or test an external cell directly, add
+`import math;` in C++. Run `./buck2 targets calc//math:` and build the
+actual consumer. A Tine starter library exposes only the module there.
+Run `./buck2 test //math:math` in the library's own checkout.
+To build an external cell directly, add
 `target:calc//...->prelude//platforms:default` to the
 `[parser] target_platform_detector_spec` list or pass the project platform with
 `--target-platforms`. For local edits, keep only the `[cells]` path mapping for that cell

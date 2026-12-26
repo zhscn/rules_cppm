@@ -166,8 +166,9 @@ python3 -m unittest discover -s tests
 ```
 
 Tine maintains the project template under `starter/`
-and integration tests under `tests/integration/`. Change to the Tine checkout and export `TINE_RULES_CPPM` as
-the absolute rules checkout path and `LLVM_PREFIX` as the LLVM installation prefix. Run
+and integration tests under `tests/integration/`. Build a temporary Tine CLI containing
+the candidate rules as described in `docs/upgrading-buck2.md`. Change to
+the Tine checkout with `tine` on PATH and `LLVM_PREFIX` set. Run
 `BUCK2="$PWD/starter/common/buck2" python3 tests/integration/ci.py`. For GCC, run
 `RULES_CPPM_GCC=1 BUCK2="$PWD/starter/common/buck2" python3 tests/integration/integration.py -k test_gcc`.
 After changing the template, also create, build, and test a standalone project with tine
